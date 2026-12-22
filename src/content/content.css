@@ -362,8 +362,8 @@
     overflow: auto !important;
     padding: 16px !important;
     border-radius: 8px !important;
-    font-size: 12px !important;
-    line-height: 1.6 !important;
+    font-size: 13px !important;
+    line-height: 1.7 !important;
     background-color: rgba(0, 0, 0, 0.02) !important;
     flex: 0 1 auto !important;
     min-height: 0 !important;
@@ -1110,16 +1110,36 @@
     border: 1px solid #3b3e46 !important;
   }
 
+  /* Long added or removed passages stay readable: near-white text on a soft tint,
+     with the color carried by a thin line. The line is a background because, after
+     select all on the page, Chromium paints text decorations in the text color. */
+  @media not (forced-colors: active) {
+    #license-diff-ui.ld-theme-dark #license-diff-display ins,
+    #license-diff-ui.ld-theme-dark #license-diff-display del {
+      text-decoration: none !important;
+      background-size: 100% 1px !important;
+      background-repeat: no-repeat !important;
+    }
+  }
+
   #license-diff-ui.ld-theme-dark #license-diff-display ins {
-    background-color: #033a16 !important;
-    color: #aff5b4 !important;
-    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35) !important;
+    background-color: #1b3526 !important;
+    color: #e6edf3 !important;
+    background-image: linear-gradient(#3fb950, #3fb950) !important;
+    background-position: 0 100% !important;
+    box-shadow: none !important;
   }
 
   #license-diff-ui.ld-theme-dark #license-diff-display del {
-    background-color: #67060c !important;
-    color: #ffdcd7 !important;
-    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35) !important;
+    background-color: #4b2329 !important;
+    color: #e6edf3 !important;
+    background-image: linear-gradient(#ff7b72, #ff7b72) !important;
+    background-position: 0 55% !important;
+    box-shadow: none !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-change.ldiff-current {
+    outline-color: #58a6ff !important;
   }
 
   #license-diff-ui.ld-theme-dark #license-diff-display::-webkit-scrollbar-thumb {
