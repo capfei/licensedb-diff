@@ -45,6 +45,31 @@ test('score is the word overlap when texts are close in length', () => {
   assert.equal(top.score, top.overlap);
 });
 
+test('a fragment does not outrank a fuller match', () => {
+  // The selection is a changed version of "whole"; "part" is only its last section.
+  const ending = words('ending', 80);
+  const start = words('start', 160).split(' ');
+  const fragments = buildIndex([
+    { key: 'whole', text: `${start.join(' ')} ${ending}` },
+    { key: 'part', text: ending }
+  ]);
+  const changed = start.map((w, i) => (i % 8 ? w : `new${i}`)).join(' ');
+  const [top, second] = rankMatches(fragments, `${changed} ${ending} ${words('extra', 60)}`, ['whole', 'part'], 3);
+  assert.equal(top.key, 'whole');
+  assert.equal(second.score, second.overlap);
+  // On its own the same passage is still found, and so is the short text itself.
+  assert.ok(rankMatches(fragments, `${words('page', 900)} ${ending}`, ['part'], 3)[0].score > 80);
+  assert.equal(rankMatches(fragments, ending, ['whole', 'part'], 3)[0].key, 'part');
+});
+
+test('a bare warranty disclaimer only matches itself', () => {
+  const disclaimer = `this software comes with no warranty and no liability ${words('harm', 60)}`;
+  const bare = buildIndex([{ key: 'bare', text: disclaimer }]);
+  assert.equal(rankMatches(bare, disclaimer, ['bare'], 3)[0].score, 100);
+  const [inside] = rankMatches(bare, `${words('other', 200)} ${disclaimer}`, ['bare'], 3);
+  assert.equal(inside.score, inside.overlap);
+});
+
 test('common subsequence matches a plain table across 32-token blocks', () => {
   let seed = 5;
   const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;

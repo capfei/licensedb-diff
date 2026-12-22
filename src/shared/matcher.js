@@ -17,6 +17,12 @@ export function tokenize(text) {
 const TRIGRAM_BASE = 2 ** 17; // keeps three token ids within a safe integer
 const trigramKey = (ids, i) => (ids[i] * TRIGRAM_BASE + ids[i + 1]) * TRIGRAM_BASE + ids[i + 2];
 
+// A record that only disclaims warranty or liability and grants nothing. Its
+// wording sits inside hundreds of licenses, so its phrases identify none of them.
+const DISCLAIMS_RE = /warrant|liab/i;
+const GRANTS_RE = /permi|licen[sc]|grant|free|cop(?:y|ies)|public domain|\bmay\b|agree|\bterms\b|\brights?\b|distribut/i;
+const isBareDisclaimer = (text) => DISCLAIMS_RE.test(text) && !GRANTS_RE.test(text);
+
 function countTokens(ids) {
   const counts = new Map();
   for (const id of ids) counts.set(id, (counts.get(id) || 0) + 1);
@@ -31,6 +37,7 @@ export function buildIndex(docs) {
   const vocab = new Map();
   const entries = new Map();
   const docFreq = [];
+  const boilerplate = new Set();
 
   for (const { key, text } of docs) {
     const tokens = tokenize(text);
@@ -49,7 +56,10 @@ export function buildIndex(docs) {
     const terms = Int32Array.from(counts.keys());
     const freqs = Int32Array.from(counts.values());
     for (const id of terms) docFreq[id]++;
-    entries.set(key, { ids, terms, freqs, norm: 0, weight: 0 });
+    entries.set(key, { ids, terms, freqs, norm: 0, weight: 0, phrases: 0 });
+    if (isBareDisclaimer(text)) {
+      for (let i = 0; i + 2 < ids.length; i++) boilerplate.add(trigramKey(ids, i));
+    }
   }
 
   const idf = Float64Array.from(docFreq, (df) => Math.log(1 + entries.size / df));
@@ -61,8 +71,11 @@ export function buildIndex(docs) {
       doc.weight += w;
     }
     doc.norm = Math.sqrt(sq);
+    for (let i = 0; i + 2 < doc.ids.length; i++) {
+      if (!boilerplate.has(trigramKey(doc.ids, i))) doc.phrases++;
+    }
   }
-  return { vocab, entries, idf, unknownIdf: Math.log(1 + entries.size) };
+  return { vocab, entries, idf, boilerplate, unknownIdf: Math.log(1 + entries.size) };
 }
 
 /**
@@ -172,14 +185,19 @@ function encodeQuery(index, text) {
     weight += w;
   }
   const trigrams = new Map();
+  const keys = [];
+  let phrases = 0;
   for (let i = 0; i + 2 < ids.length; i++) {
     const key = trigramKey(ids, i);
+    keys.push(key);
+    if (!index.boilerplate.has(key)) phrases++;
     trigrams.set(key, (trigrams.get(key) || 0) + 1);
   }
-  return { ids, counts, norm: Math.sqrt(sq), weight, trigrams };
+  return { ids, counts, norm: Math.sqrt(sq), weight, trigrams, keys, phrases };
 }
 
-function sharedTrigrams(query, doc) {
+/** Three-word phrases found in both texts: which ones, and how many beyond boilerplate. */
+function sharedTrigrams(index, query, doc) {
   const used = new Map();
   let shared = 0;
   for (let i = 0; i + 2 < doc.ids.length; i++) {
@@ -189,10 +207,53 @@ function sharedTrigrams(query, doc) {
     const n = used.get(key) || 0;
     if (n < available) {
       used.set(key, n + 1);
-      shared++;
+      if (!index.boilerplate.has(key)) shared++;
     }
   }
-  return shared;
+  return { shared, used };
+}
+
+const MIN_PASSAGE = 6;
+
+/** Mark the selection's words that lie in passages of six or more words also in the license. */
+function sharedPassages(query, inDoc) {
+  const words = query.ids.length;
+  const mask = new Int32Array(Math.ceil(words / 32));
+  let covered = 0;
+  let runStart = -1;
+  for (let i = 0; i + 1 < words; i++) {
+    if (i + 2 < words && inDoc.has(query.keys[i])) {
+      if (runStart < 0) runStart = i;
+      continue;
+    }
+    // The run's last phrase began at i - 1 and ends at i + 1.
+    if (runStart >= 0 && i + 2 - runStart >= MIN_PASSAGE) {
+      for (let j = runStart; j < i + 2; j++) mask[j >>> 5] |= 1 << (j & 31);
+      covered += i + 2 - runStart;
+    }
+    runStart = -1;
+  }
+  return { mask, covered };
+}
+
+function bitCount(n) {
+  n -= (n >>> 1) & 0x55555555;
+  n = (n & 0x33333333) + ((n >>> 2) & 0x33333333);
+  return Math.imul((n + (n >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+
+/**
+ * Whether c only matches passages that a fuller match also explains, such as
+ * a stand-alone warranty disclaimer inside a whole BSD-style license.
+ */
+function isFragmentOf(c, fuller) {
+  if (fuller.covered < c.covered * 1.2 || fuller.fit <= c.fit) return false;
+  // The fuller license must itself be a fair match, not a long text that
+  // happens to include the same passage.
+  if (Math.max(fuller.phrase, fuller.fit) < c.phrase * 0.75) return false;
+  let both = 0;
+  for (let i = 0; i < c.mask.length; i++) both += bitCount(c.mask[i] & fuller.mask[i]);
+  return both >= c.covered * 0.9;
 }
 
 /**
@@ -205,7 +266,9 @@ function sharedTrigrams(query, doc) {
  *             for licenses inside longer text. When one text is at least twice
  *             as long as the other, the share of the selection's phrases found
  *             in the license counts too, for excerpts. Capped at 90 so that a
- *             full match always ranks above a partial one.
+ *             full match always ranks above a partial one. Not counted when
+ *             another license covers the same passages and clearly more.
+ *             Standard warranty disclaimer wording is left out of both shares.
  *
  * @param {ReturnType<typeof buildIndex>} index
  * @param {string} text
@@ -257,17 +320,23 @@ export function rankMatches(index, text, keys, limit) {
   const overlapPct = (same, doc) => 100 * same / (words + doc.ids.length - same);
   const scored = [...pool].map((c) => {
     const length = c.doc.ids.length;
-    const shared = sharedTrigrams(query, c.doc);
-    const ofLicense = shared / Math.max(1, length - 2);
-    const ofSelection = shared / Math.max(1, words - 2);
+    const { shared, used } = sharedTrigrams(index, query, c.doc);
+    const ofLicense = shared / Math.max(1, c.doc.phrases);
+    const ofSelection = shared / Math.max(1, query.phrases);
     const lengthsDiffer = Math.min(words, length) * 2 < Math.max(words, length);
     const share = lengthsDiffer ? Math.max(ofLicense, ofSelection) : ofLicense;
     // Short overlaps are weak evidence, so they earn less than the full 90.
     const evidence = 0.6 + 0.4 * Math.min(1, shared / 100);
     const phrase = 90 * share * evidence;
-    // Words shared in any order can only overstate those shared in order.
-    return { ...c, phrase, upper: Math.max(phrase, overlapPct(c.sharedWords, c.doc)) };
+    const passages = sharedPassages(query, used);
+    // A selection can repeat a passage, but the license holds it only once.
+    const fit = overlapPct(Math.min(passages.covered, length), c.doc);
+    return { ...c, ...passages, phrase, fit };
   });
+  const fragments = scored.filter((c) => c.covered && scored.some((other) => isFragmentOf(c, other)));
+  for (const c of fragments) c.phrase = 0;
+  // Words shared in any order can only overstate those shared in order.
+  for (const c of scored) c.upper = Math.max(c.phrase, overlapPct(c.sharedWords, c.doc));
 
   // Refine only what could still place.
   scored.sort((a, b) => b.upper - a.upper);
