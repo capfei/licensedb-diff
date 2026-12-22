@@ -19,12 +19,13 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       if (!el) return;
       try {
         if (el.style && typeof el.style[prop] !== 'undefined') {
-          el.style[prop] = value;
+          // The stylesheet is all !important, so inline values must be too.
+          el.style.setProperty(prop, value, 'important');
           return;
         }
       } catch { /* ignore */ }
       const prev = (el.getAttribute && el.getAttribute('style')) || '';
-      const next = `${prev}${prev && !prev.trim().endsWith(';') ? ';' : ''}${prop}: ${value};`;
+      const next = `${prev}${prev && !prev.trim().endsWith(';') ? ';' : ''}${prop}: ${value} !important;`;
       try { el.setAttribute('style', next); } catch { /* ignore */ }
     };
 
@@ -80,6 +81,9 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
 
     const uiContainer = createEl('div');
     uiContainer.id = 'license-diff-ui';
+    uiContainer.setAttribute('role', 'dialog');
+    uiContainer.setAttribute('aria-label', 'License comparison');
+    uiContainer.setAttribute('tabindex', '-1');
 
     const getMountNode = () => document.body || document.documentElement;
     const ensureMounted = () => {
@@ -91,6 +95,26 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       } catch { /* ignore */ }
       return true;
     };
+
+    // Panel text can be selected with the mouse, but select all covers the page
+    // only, so the panel never ends up in the text that is compared.
+    document.addEventListener('pointerdown', (e) => {
+      if (!uiContainer.contains(e.target)) {
+        removeClass(uiContainer, 'ld-selectable');
+        return;
+      }
+      // Using a control keeps whatever is selected on the page.
+      if (e.target.closest?.('button, select, label, a, [role="option"]')) return;
+      // A page selection still in place would spread over the panel's text.
+      const sel = window.getSelection();
+      if (sel?.rangeCount && !(uiContainer.contains(sel.anchorNode) && uiContainer.contains(sel.focusNode))) {
+        sel.removeAllRanges();
+      }
+      addClass(uiContainer, 'ld-selectable');
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') removeClass(uiContainer, 'ld-selectable');
+    }, true);
 
     const toolbar = createEl('div');
     toolbar.id = 'license-diff-toolbar';
@@ -126,14 +150,23 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       addClass(uiContainer, theme === 'dark' ? 'ld-theme-dark' : 'ld-theme-light');
     }
 
-    function saveTheme(theme) {
-      try { ext.storage?.sync?.set({ theme }); } catch { /* ignore */ }
+    // Opening moves keyboard focus into the panel; closing puts it back.
+    let focusBeforePanel = null;
+    function focusPanel() {
+      if (uiContainer.contains(document.activeElement)) return;
+      focusBeforePanel = document.activeElement;
+      try { uiContainer.focus({ preventScroll: true }); } catch { /* ignore */ }
     }
 
     // Closing the panel abandons the scan, so tell the background to stop work
     // for this tab; otherwise the next scan is blocked until the old one ends.
     function closePanel() {
+      const hadFocus = uiContainer.contains(document.activeElement);
       setDisplay(uiContainer, 'none');
+      if (hadFocus) {
+        try { focusBeforePanel?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
+      }
+      focusBeforePanel = null;
       try { ext.runtime.sendMessage({ action: 'cancelScan' }); } catch { /* ignore */ }
     }
 
@@ -184,7 +217,18 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       <option value="bySource">Group by source</option>
     `;
     groupingRow.appendChild(groupingLabel);
-    groupingRow.appendChild(groupingSelect);
+    const groupingField = createEl('span');
+    groupingField.className = 'ldiff-select';
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const groupingArrow = document.createElementNS(SVG_NS, 'svg');
+    groupingArrow.setAttribute('viewBox', '0 0 10 6');
+    groupingArrow.setAttribute('aria-hidden', 'true');
+    const arrowPath = document.createElementNS(SVG_NS, 'path');
+    arrowPath.setAttribute('d', 'M0 0h10L5 6z');
+    groupingArrow.appendChild(arrowPath);
+    groupingField.appendChild(groupingSelect);
+    groupingField.appendChild(groupingArrow);
+    groupingRow.appendChild(groupingField);
     toolbar.insertBefore(groupingRow, closeButton);
 
     // Custom listbox: a native <select> cannot render two-line rows with a
@@ -382,7 +426,12 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
         matches.forEach(appendRow);
       }
 
-      setDisplay(groupingRow, (matches.length && uniqueSources.size > 1) ? 'flex' : 'none');
+      // Stays visible when every result is from one source, so it does not seem
+      // to come and go between pages.
+      setDisplay(groupingRow, matches.length ? 'flex' : 'none');
+      groupingSelect.title = uniqueSources.size === 1
+        ? `All of these results are from ${getSourceLabel([...uniqueSources][0])}`
+        : '';
       renderPickerButton();
       syncActiveOption();
     }
@@ -571,7 +620,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       const more = createEl('div');
       more.className = 'ldiff-metric-more';
       more.id = 'license-diff-metric-details';
-      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches: 40% containment, 35% cosine, 25% token edit distance');
+      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches: the higher of word overlap and matching three-word phrases. Phrases count for up to 90%, so an excerpt or a license inside longer text still ranks well. Template matches score 100%.');
       addChip(more, 'Containment', prettyPercent(metrics.containment), '', 'How much of the shorter text\u2019s vocabulary appears in the longer one. High containment with low word overlap usually means the license is embedded in a much larger document.');
       addChip(more, 'Cosine', prettyPercent(metrics.cosine), '', 'Similarity of the two texts\u2019 weighted word frequencies, ignoring word order');
       addChip(more, 'Token Lev.', prettyPercent(metrics.tokenLevenshtein), '', 'How few word-level edits are needed to turn one text into the other');
@@ -727,9 +776,14 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       if ((uiContainer.style?.display || '') !== 'flex') return;
       if (!uiContainer.contains?.(document.activeElement)) return;
       if (e.key === 'Escape') {
-        closePanel();
+        // Safari does not focus a clicked button, so the list's own handler may
+        // not see this key.
+        if (isPickerOpen()) closePicker(true);
+        else closePanel();
         return;
       }
+      // Leave browser shortcuts such as Ctrl+P, and typing in a dropdown, alone.
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target === groupingSelect) return;
       if (!changeAnchors.length) return;
       if (e.key === 'n' || e.key === 'N') { e.preventDefault(); gotoChange(1); }
       else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); gotoChange(-1); }
@@ -755,7 +809,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       } catch { /* ignore */ }
 
       setTimeout(() => {
-        setStyleProp(notification, 'animation', 'fadeOut 0.3s ease-in-out');
+        setStyleProp(notification, 'animation', 'license-diff-fadeOut 0.3s ease-in-out');
         notification.addEventListener('animationend', () => {
           try { notification.parentNode?.removeChild(notification); } catch { /* ignore */ }
         });
@@ -764,34 +818,10 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       return notification;
     }
 
-    const themeRow = createEl('div');
-    themeRow.id = 'license-diff-theme';
-    const themeLabel = createEl('label');
-    themeLabel.textContent = 'Theme';
-    themeLabel.setAttribute('for', 'license-diff-theme-select');
-    const themeSelect = createEl('select');
-    themeSelect.id = 'license-diff-theme-select';
-    themeSelect.innerHTML = `
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    `;
-    themeRow.appendChild(themeLabel);
-    themeRow.appendChild(themeSelect);
-    toolbar.insertBefore(themeRow, toolbar.firstChild);
-
-    getUserTheme().then(theme => {
-      applyThemeClass(theme);
-      themeSelect.value = theme;
-    });
+    getUserTheme().then(applyThemeClass);
     getResultGroupingMode().then(mode => {
       resultGroupingMode = mode;
       groupingSelect.value = mode;
-    });
-
-    themeSelect.addEventListener('change', () => {
-      const theme = themeSelect.value === 'dark' ? 'dark' : 'light';
-      applyThemeClass(theme);
-      saveTheme(theme);
     });
 
     groupingSelect.addEventListener('change', () => {
@@ -809,7 +839,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
           if (changes.theme) {
             const theme = changes.theme.newValue === 'dark' ? 'dark' : 'light';
             applyThemeClass(theme);
-            themeSelect.value = theme;
           }
           if (changes.resultGrouping) {
             resultGroupingMode = changes.resultGrouping.newValue === 'bySource' ? 'bySource' : 'overall';
@@ -835,7 +864,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
         if (message.action === 'showUI') {
           getUserTheme().then(applyThemeClass);
           setDisplay(uiContainer, 'flex');
-          updateDiffSizing();
+          focusPanel();
           sendResponse({ success: true });
         } else if (message.action === 'clearResults') {
           closePicker();
@@ -946,7 +975,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
             renderMetaPanel(sel);
 
             refreshDiffTools();
-            updateDiffSizing();
             setupCopyButtons();
           };
 
@@ -965,7 +993,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
             setDisplay(status, 'none');
             setDisplay(progressBar, 'none');
           }
-          updateDiffSizing();
           sendResponse({ success: true });
         } else if (message.action === 'updateMatchDiff') {
           const match = matches.find(m => m.matchKey === message.matchKey);
@@ -978,7 +1005,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
                 : '<div class="ldiff-pending">Generating diff\u2026</div>');
               renderMetaPanel(match);
               refreshDiffTools();
-              updateDiffSizing();
             }
             // Hide status and progress bar when all diffs have arrived
             if (matches.every(m => m.diff !== null)) {
@@ -986,6 +1012,17 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
               setDisplay(progressBar, 'none');
             }
           }
+          sendResponse({ success: true });
+        } else if (message.action === 'showNoMatch') {
+          removeClass(progressEl, 'animating');
+          setDisplay(progressBar, 'none');
+          const { closest, minScore } = message;
+          // Round down so a near miss never reads as meeting the minimum.
+          const closestText = closest
+            ? ` The nearest was ${closest.name} at ${(Math.floor(closest.score * 10) / 10).toFixed(1)}%, below your ${minScore}% minimum. You can change the minimum in the extension options.`
+            : '';
+          setDisplay(status, 'block');
+          status.textContent = `No close match.${closestText}`;
           sendResponse({ success: true });
         } else if (message.action === 'showError') {
           removeClass(progressEl, 'animating');
@@ -1030,49 +1067,23 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       });
     }
 
-    const updateDiffSizing = () => {
-      try {
-        ensureMounted();
-
-        setStyleProp(diffContainer, 'height', 'auto');
-        setStyleProp(diffContainer, 'overflow', 'auto');
-
-        const rect = diffContainer.getBoundingClientRect?.();
-        const top = rect?.top ?? 0;
-        const padding = 16;
-        const available = Math.max(160, Math.floor(window.innerHeight - top - padding));
-
-        setStyleProp(diffContainer, 'max-height', `${available}px`);
-      } catch {
-        /* ignore */
-      }
-    };
-
-    window.addEventListener('resize', updateDiffSizing, { passive: true });
-
     const styleId = 'license-diff-inline-style';
     const existingStyle = document.getElementById?.(styleId);
     const style = existingStyle || createEl('style');
     style.id = styleId;
     style.textContent = `
-      @keyframes fadeIn {
+      @keyframes license-diff-fadeIn {
         from { opacity: 0; transform: translateY(-10px); }
         to { opacity: 1; transform: translateY(0); }
       }
 
-      @keyframes fadeOut {
+      @keyframes license-diff-fadeOut {
         from { opacity: 1; transform: translateY(0); }
         to { opacity: 0; transform: translateY(-10px); }
       }
 
     `;
     if (!existingStyle) (document.head || document.documentElement).appendChild(style);
-
-    try {
-      ext.runtime.sendMessage({ action: 'contentScriptReady' });
-    } catch (err) {
-      console.warn('Error notifying background script:', err);
-    }
 
     __LD_STATE__.initialized = true;
   } catch (err) {
