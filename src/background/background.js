@@ -941,7 +941,9 @@ async function loadScanEntryData(entry) {
  * Find the closest licenses and exceptions for a selection.
  * @param {string} text Raw user-selected text
  * @param {(progress: {checked:number,total:number,message:string})=>void} sendProgress
- * @returns {Promise<Array<object>>} Best matches first, at most the user's maximum
+ * @returns {Promise<{matches: Array<object>, closest: object|null, minScore: number}>}
+ *   matches: best first, at or above the user's minimum match percentage and at
+ *   most the user's maximum. closest: the best entry whether or not it qualified.
  */
 async function fetchLicenses(text, sendProgress, options = {}) {
   const throwIfCancelled = options.throwIfCancelled || (() => {});
@@ -958,7 +960,7 @@ async function fetchLicenses(text, sendProgress, options = {}) {
     includeDeprecated: !!(options.includeDeprecated ?? settings.includeDeprecated),
     scanSource: normalizeSource(options.scanSource ?? settings.scanSource)
   });
-  if (!entries.length) return [];
+  if (!entries.length) return { matches: [], closest: null, minScore };
 
   await sendProgress({ checked: 0, total: entries.length, message: 'Loading licenses...' });
   const { index, texts } = await getSearchIndex();
@@ -978,9 +980,13 @@ async function fetchLicenses(text, sendProgress, options = {}) {
       matchTemplate(compileTemplate(parseSpdxTemplate(template)), text);
     if (match.templateMatch) match.score = 100;
   }
-  ranked.sort((a, b) => b.score - a.score || b.whole - a.whole);
+  ranked.sort((a, b) => b.score - a.score || b.overlap - a.overlap);
 
-  return ranked
+  const best = ranked[0];
+  const closest = best
+    ? { name: texts.get(best.key).name || byKey.get(best.key).key, score: best.score }
+    : null;
+  const matches = ranked
     .filter((match) => match.score >= minScore)
     .slice(0, maxResults)
     .map((match) => {
@@ -1007,6 +1013,7 @@ async function fetchLicenses(text, sendProgress, options = {}) {
         link: `${base}/${entry.key}.html`
       };
     });
+  return { matches, closest, minScore };
 }
 
 // Process a license check request
@@ -1071,14 +1078,14 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
     };
 
     // Fetch and compare licenses
-    const matches = await fetchLicenses(selectedText, sendProgress, {
+    const { matches, closest, minScore } = await fetchLicenses(selectedText, sendProgress, {
       filter: normalizeFilter(scanFilter),
       throwIfCancelled
     });
 
     throwIfCancelled();
 
-    if (matches && matches.length > 0) {
+    if (matches.length > 0) {
       console.info(`[LicenseMatch][${traceId}] sending showResults`, {
         matches: matches.length,
         top: matches[0]?.license
@@ -1116,8 +1123,9 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
       }
     } else {
       await sendMessageToTab(tabId, {
-        action: 'showError',
-        error: 'No significant license matches found.'
+        action: 'showNoMatch',
+        closest,
+        minScore
       });
     }
   } catch (error) {
@@ -2054,8 +2062,8 @@ function generateStableDisplayDiff(licenseText, selectionText, maxMs = 5000) {
     console.warn('[LicenseMatch][DisplayDiff] Falling back to raw text:', err);
     return (
       '<div class="ldiff-error">Diff rendering failed. Showing full texts.</div>' +
-      `<div class="ldiff-preview"><strong>Selected text:</strong><pre>${escapeHtml(displayB)}</pre></div>` +
-      `<div class="ldiff-preview"><strong>Reference text:</strong><pre>${escapeHtml(displayA)}</pre></div>`
+      `<div class="ldiff-preview"><strong>Selected text:</strong><pre>${escapeHtmlFragment(displayB)}</pre></div>` +
+      `<div class="ldiff-preview"><strong>Reference text:</strong><pre>${escapeHtmlFragment(displayA)}</pre></div>`
     );
   } finally {
     dmp.Diff_Timeout = originalTimeout;
@@ -2069,14 +2077,13 @@ function runDisplayDiff(a, b, timeout, mode = 'lines') {
     dmp.Diff_Timeout = timeout;
     let diff;
     if (mode === 'words') {
-      const { chars1, chars2, tokenArray } = diffWordsToChars(a, b);
-      diff = dmp.diff_main(chars1, chars2, false);
-      // Clean up while still token-encoded so boundaries stay on whole words.
-      dmp.diff_cleanupSemantic(diff);
+      const { chars1, chars2, tokens1, tokens2 } = diffWordsToChars(a, b);
+      // Cleaned up while still token-encoded so boundaries stay on whole words.
+      diff = diffAroundSharedRuns(chars1, chars2);
       // Edit cost is counted in tokens here, so keep it low.
       dmp.Diff_EditCost = 2;
       dmp.diff_cleanupEfficiency(diff);
-      diffCharsToWords(diff, tokenArray);
+      diffCharsToWords(diff, tokens1, tokens2);
       diff = mergeAdjacentDiffs(diff);
       diff = hoistSharedWhitespaceAffixes(diff);
       diff = collapseWhitespaceOnlyReplacements(diff);
@@ -2101,6 +2108,85 @@ function runDisplayDiff(a, b, timeout, mode = 'lines') {
   }
 }
 
+// Unchanged runs of this many tokens (about five words) are matched up first and
+// always kept. A plain diff of a short license against a very long selection
+// picks scattered single words instead of the passage they came from, and the
+// cleanup then drops those as noise, so the license would show as missing.
+const DIFF_ANCHOR_TOKENS = 10;
+const DIFF_MAX_RUNS = 4000;
+
+/**
+ * Diff two token-encoded strings around their longest shared runs.
+ * @returns {Array<[number, string]>} cleaned-up diff, still token-encoded
+ */
+function diffAroundSharedRuns(a, b) {
+  const size = DIFF_ANCHOR_TOKENS;
+  const positions = new Map();
+  for (let i = 0; i + size <= a.length; i++) {
+    const gram = a.substr(i, size);
+    const list = positions.get(gram);
+    if (list) list.push(i);
+    else positions.set(gram, [i]);
+  }
+
+  // Every maximal shared run of at least that size.
+  let runs = [];
+  for (let j = 0; j + size <= b.length; j++) {
+    for (const i of positions.get(b.substr(j, size)) || []) {
+      if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) continue;
+      let length = size;
+      while (i + length < a.length && j + length < b.length && a[i + length] === b[j + length]) length++;
+      runs.push({ a: i, b: j, length });
+    }
+  }
+  if (runs.length > DIFF_MAX_RUNS) {
+    runs = runs.sort((x, y) => y.length - x.length).slice(0, DIFF_MAX_RUNS);
+  }
+  runs.sort((x, y) => x.a - y.a || x.b - y.b);
+
+  // Chain the runs, in order in both texts, that keep the most tokens. A small
+  // charge for jumping ahead keeps the chain within one copy of a repeated text.
+  let last = null;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i];
+    run.total = run.length;
+    run.before = null;
+    run.trim = 0;
+    for (let j = 0; j < i; j++) {
+      const prior = runs[j];
+      if (prior.a >= run.a || prior.b >= run.b) continue;
+      const gapA = run.a - prior.a - prior.length;
+      const gapB = run.b - prior.b - prior.length;
+      const trim = Math.max(0, -gapA, -gapB);
+      if (trim >= run.length) continue;
+      const total = prior.total + run.length - trim - Math.log2(1 + Math.abs(gapA - gapB)) / 2;
+      if (total > run.total) {
+        run.total = total;
+        run.before = prior;
+        run.trim = trim;
+      }
+    }
+    if (!last || run.total > last.total) last = run;
+  }
+  const chain = [];
+  for (let run = last; run; run = run.before) {
+    chain.unshift({ a: run.a + run.trim, b: run.b + run.trim, length: run.length - run.trim });
+  }
+
+  const out = [];
+  let atA = 0;
+  let atB = 0;
+  for (const run of [...chain, { a: a.length, b: b.length, length: 0 }]) {
+    const gap = dmp.diff_main(a.slice(atA, run.a), b.slice(atB, run.b), false);
+    dmp.diff_cleanupSemantic(gap);
+    out.push(...gap);
+    if (run.length) out.push([0, a.substr(run.a, run.length)]);
+    atA = run.a + run.length;
+    atB = run.b + run.length;
+  }
+  return out;
+}
+
 // Words, whitespace runs and standalone punctuation are each one token.
 const DIFF_WORD_TOKEN_RE = /[A-Za-z0-9]+(?:['\u2019_-][A-Za-z0-9]+)*|\s+|[^\sA-Za-z0-9]/g;
 const DIFF_WORD_TOKEN_LIMIT = 60000;
@@ -2109,25 +2195,24 @@ function tokenizeForWordDiff(text) {
   return String(text ?? '').match(DIFF_WORD_TOKEN_RE) || [];
 }
 
+// Letter case is ignored, as it is in scoring and in the SPDX matching guidelines.
 function diffWordsToChars(text1, text2) {
-  const tokenArray = [];
-  const tokenHash = Object.create(null);
+  const tokenHash = new Map();
+  const tokens1 = tokenizeForWordDiff(text1);
+  const tokens2 = tokenizeForWordDiff(text2);
 
-  const encode = (text) => {
-    const tokens = tokenizeForWordDiff(text);
+  const encode = (tokens) => {
     const codes = [];
     for (const token of tokens) {
-      const existing = tokenHash[token];
-      if (existing !== undefined) {
-        codes.push(existing);
-        continue;
+      const key = token.toLowerCase();
+      let index = tokenHash.get(key);
+      if (index === undefined) {
+        index = tokenHash.size;
+        if (index >= DIFF_WORD_TOKEN_LIMIT) {
+          throw new Error('Word diff token limit exceeded');
+        }
+        tokenHash.set(key, index);
       }
-      if (tokenArray.length >= DIFF_WORD_TOKEN_LIMIT) {
-        throw new Error('Word diff token limit exceeded');
-      }
-      const index = tokenArray.length;
-      tokenArray.push(token);
-      tokenHash[token] = index;
       codes.push(index);
     }
     let out = '';
@@ -2137,19 +2222,20 @@ function diffWordsToChars(text1, text2) {
     return out;
   };
 
-  const chars1 = encode(text1);
-  const chars2 = encode(text2);
-  return { chars1, chars2, tokenArray };
+  return { chars1: encode(tokens1), chars2: encode(tokens2), tokens1, tokens2 };
 }
 
-function diffCharsToWords(diffs, tokenArray) {
-  for (let i = 0; i < diffs.length; i++) {
-    const chars = String(diffs[i][1] ?? '');
-    let text = '';
-    for (let j = 0; j < chars.length; j++) {
-      text += tokenArray[chars.charCodeAt(j)];
-    }
-    diffs[i][1] = text;
+// Unchanged text is taken from the reference, so that unchanged plus removed
+// text still adds up to the reference exactly.
+function diffCharsToWords(diffs, tokens1, tokens2) {
+  let at1 = 0;
+  let at2 = 0;
+  for (const entry of diffs) {
+    const op = entry[0];
+    const length = entry[1].length;
+    entry[1] = (op === 1 ? tokens2.slice(at2, at2 + length) : tokens1.slice(at1, at1 + length)).join('');
+    if (op !== 1) at1 += length;
+    if (op !== -1) at2 += length;
   }
 }
 
@@ -2335,6 +2421,14 @@ function collapseWhitespaceOnlyReplacements(diff) {
   return output;
 }
 
+function escapeHtmlFragment(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\t/g, '    ');
+}
+
 function renderDiffHtml(diff) {
   if (!Array.isArray(diff)) throw new Error('Invalid diff payload');
   const normalizeEntry = (entry) => {
@@ -2350,12 +2444,6 @@ function renderDiffHtml(diff) {
   };
   const sanitized = diff.map(normalizeEntry).filter(Boolean).map(({ op, data }) => [op, data]);
   if (!sanitized.length) throw new Error('Empty diff after normalization');
-
-  const escapeHtmlFragment = (str) => String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\t/g, '    ');
 
   const countWords = (text) => (String(text).match(/[A-Za-z0-9]+(?:['\u2019_-][A-Za-z0-9]+)*/g) || []).length;
 
@@ -2418,7 +2506,7 @@ function renderDiffHtml(diff) {
   // Percentages live in the meta panel; these chips carry the raw counts.
   const summary =
     '<div class="ldiff-summary">' +
-      `<span class="ldiff-chip ldiff-chip-same" title="Words present in both texts. Selection has ${fmt(selectionWords)} words, reference has ${fmt(referenceWords)}.">${fmt(sameWords)} unchanged</span>` +
+      `<span class="ldiff-chip ldiff-chip-same" title="Words present in both texts, ignoring letter case. Selection has ${fmt(selectionWords)} words, reference has ${fmt(referenceWords)}.">${fmt(sameWords)} unchanged</span>` +
       `<span class="ldiff-chip ldiff-chip-ins" title="Words only in the selected text">+${fmt(addedWords)} only in selection</span>` +
       `<span class="ldiff-chip ldiff-chip-del" title="Words only in the reference license">\u2212${fmt(removedWords)} only in reference</span>` +
     '</div>';

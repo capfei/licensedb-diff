@@ -121,6 +121,37 @@ export function tokenEditDistance(a, b) {
   return distance;
 }
 
+/**
+ * Length of the longest common subsequence of two token lists: the words an
+ * ideal diff leaves unchanged. Bit-parallel (Hyyro 2004) in 32-row blocks.
+ */
+export function commonSubsequenceLength(a, b) {
+  const blocks = Math.ceil(a.length / 32);
+  const rows = new Map();
+  for (let i = 0; i < a.length; i++) {
+    let row = rows.get(a[i]);
+    if (!row) rows.set(a[i], row = new Int32Array(blocks));
+    row[i >>> 5] |= 1 << (i & 31);
+  }
+  const v = new Int32Array(blocks).fill(-1);
+  for (let j = 0; j < b.length; j++) {
+    const row = rows.get(b[j]);
+    if (!row) continue;
+    let carry = 0;
+    for (let k = 0; k < blocks; k++) {
+      const u = v[k] & row[k];
+      const sum = (v[k] >>> 0) + (u >>> 0) + carry;
+      carry = sum > 0xffffffff ? 1 : 0;
+      v[k] = (sum | 0) | (v[k] & ~row[k]);
+    }
+  }
+  let length = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (!((v[i >>> 5] >>> (i & 31)) & 1)) length++;
+  }
+  return length;
+}
+
 function encodeQuery(index, text) {
   const ids = [];
   const unknown = new Map();
@@ -168,10 +199,13 @@ function sharedTrigrams(query, doc) {
  * Rank index entries against a selection.
  *
  * score is the better of two views of the pair:
- *  - whole:   40% shared vocabulary, 35% TF-IDF cosine, 25% token edit distance
- *  - partial: share of three-word phrases of the smaller text found in the
- *             other, for excerpts and for licenses inside a longer page. Capped
- *             at 90 so that a full match always ranks above a partial one.
+ *  - overlap: words in the same order in both texts, as a share of all words
+ *             across the two. This is the word overlap a diff shows.
+ *  - phrase:  share of the license's three-word phrases found in the selection,
+ *             for licenses inside longer text. When one text is at least twice
+ *             as long as the other, the share of the selection's phrases found
+ *             in the license counts too, for excerpts. Capped at 90 so that a
+ *             full match always ranks above a partial one.
  *
  * @param {ReturnType<typeof buildIndex>} index
  * @param {string} text
@@ -189,11 +223,13 @@ export function rankMatches(index, text, keys, limit) {
     let dot = 0;
     let common = 0;
     let sharedTerms = 0;
+    let sharedWords = 0;
     for (let i = 0; i < doc.terms.length; i++) {
       const tf = query.counts.get(doc.terms[i]);
       if (!tf) continue;
       const w = index.idf[doc.terms[i]];
       sharedTerms++;
+      sharedWords += Math.min(tf, doc.freqs[i]);
       dot += tf * w * doc.freqs[i] * w;
       common += Math.min(tf, doc.freqs[i]) * w;
     }
@@ -201,6 +237,7 @@ export function rankMatches(index, text, keys, limit) {
     coarse.push({
       key,
       doc,
+      sharedWords,
       cosine: dot / (query.norm * doc.norm || 1),
       containment: sharedTerms / Math.min(query.counts.size, doc.terms.length),
       partial: Math.max(common / doc.weight, common / query.weight)
@@ -216,40 +253,43 @@ export function rankMatches(index, text, keys, limit) {
     for (const c of coarse.slice(0, poolSize)) pool.add(c);
   }
 
-  const selectionTrigrams = Math.max(1, query.ids.length - 2);
+  const words = query.ids.length;
+  const overlapPct = (same, doc) => 100 * same / (words + doc.ids.length - same);
   const scored = [...pool].map((c) => {
+    const length = c.doc.ids.length;
     const shared = sharedTrigrams(query, c.doc);
-    const coverage = shared / Math.max(1, c.doc.ids.length - 2);
-    const share = Math.max(coverage, shared / selectionTrigrams);
+    const ofLicense = shared / Math.max(1, length - 2);
+    const ofSelection = shared / Math.max(1, words - 2);
+    const lengthsDiffer = Math.min(words, length) * 2 < Math.max(words, length);
+    const share = lengthsDiffer ? Math.max(ofLicense, ofSelection) : ofLicense;
     // Short overlaps are weak evidence, so they earn less than the full 90.
     const evidence = 0.6 + 0.4 * Math.min(1, shared / 100);
-    return { ...c, phrase: 90 * share * evidence };
+    const phrase = 90 * share * evidence;
+    // Words shared in any order can only overstate those shared in order.
+    return { ...c, phrase, upper: Math.max(phrase, overlapPct(c.sharedWords, c.doc)) };
   });
 
-  // Edit distance can add at most 25 points; refine only what could still place.
-  const upper = (c) => Math.max(c.phrase, 40 * c.containment + 35 * c.cosine + 25);
-  scored.sort((a, b) => upper(b) - upper(a));
+  // Refine only what could still place.
+  scored.sort((a, b) => b.upper - a.upper);
+  const byScore = (a, b) => b.score - a.score || b.overlap - a.overlap;
   const results = [];
   let cutoff = -Infinity;
   for (const c of scored) {
-    if (results.length >= limit && upper(c) < cutoff) break;
-    const longest = Math.max(query.ids.length, c.doc.ids.length);
-    const edit = 1 - tokenEditDistance(query.ids, c.doc.ids) / longest;
-    const whole = 40 * c.containment + 35 * c.cosine + 25 * edit;
-    results.push({
-      key: c.key,
-      score: Math.max(whole, c.phrase),
-      whole,
-      containment: c.containment * 100,
-      cosine: c.cosine * 100,
-      tokenLevenshtein: edit * 100
-    });
+    if (results.length >= limit && c.upper < cutoff) break;
+    const overlap = overlapPct(commonSubsequenceLength(c.doc.ids, query.ids), c.doc);
+    results.push({ ...c, overlap, score: Math.max(overlap, c.phrase) });
     if (results.length >= limit) {
       cutoff = results.map((r) => r.score).sort((a, b) => b - a)[limit - 1];
     }
   }
-  results.sort((a, b) => b.score - a.score || b.whole - a.whole);
-  return results.slice(0, limit);
+  return results.sort(byScore).slice(0, limit).map((r) => ({
+    key: r.key,
+    score: r.score,
+    overlap: r.overlap,
+    containment: r.containment * 100,
+    cosine: r.cosine * 100,
+    tokenLevenshtein: 100 * (1 - tokenEditDistance(query.ids, r.doc.ids) / Math.max(words, r.doc.ids.length))
+  }));
 }
 
 // SPDX template matching -----------------------------------------------------

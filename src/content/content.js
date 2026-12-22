@@ -571,7 +571,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       const more = createEl('div');
       more.className = 'ldiff-metric-more';
       more.id = 'license-diff-metric-details';
-      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches. Whole texts: 40% containment, 35% cosine, 25% token edit distance. Excerpts and licenses inside longer text: share of matching phrases, up to 90%. Template matches score 100%.');
+      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches: the higher of word overlap and matching three-word phrases. Phrases count for up to 90%, so an excerpt or a license inside longer text still ranks well. Template matches score 100%.');
       addChip(more, 'Containment', prettyPercent(metrics.containment), '', 'How much of the shorter text\u2019s vocabulary appears in the longer one. High containment with low word overlap usually means the license is embedded in a much larger document.');
       addChip(more, 'Cosine', prettyPercent(metrics.cosine), '', 'Similarity of the two texts\u2019 weighted word frequencies, ignoring word order');
       addChip(more, 'Token Lev.', prettyPercent(metrics.tokenLevenshtein), '', 'How few word-level edits are needed to turn one text into the other');
@@ -986,6 +986,17 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
               setDisplay(progressBar, 'none');
             }
           }
+          sendResponse({ success: true });
+        } else if (message.action === 'showNoMatch') {
+          removeClass(progressEl, 'animating');
+          setDisplay(progressBar, 'none');
+          const { closest, minScore } = message;
+          // Round down so a near miss never reads as meeting the minimum.
+          const closestText = closest
+            ? ` The nearest was ${closest.name} at ${(Math.floor(closest.score * 10) / 10).toFixed(1)}%, below your ${minScore}% minimum. You can change the minimum in the extension options.`
+            : '';
+          setDisplay(status, 'block');
+          status.textContent = `No close match.${closestText}`;
           sendResponse({ success: true });
         } else if (message.action === 'showError') {
           removeClass(progressEl, 'animating');

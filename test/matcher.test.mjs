@@ -1,7 +1,7 @@
 // Run with: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIndex, compileTemplate, matchTemplate, rankMatches, tokenEditDistance } from '../src/shared/matcher.js';
+import { buildIndex, commonSubsequenceLength, compileTemplate, matchTemplate, rankMatches, tokenEditDistance } from '../src/shared/matcher.js';
 
 const words = (prefix, n) => Array.from({ length: n }, (_, i) => `${prefix}${i}`).join(' ');
 const docs = [
@@ -26,6 +26,39 @@ test('a license inside a much longer page is found', () => {
 test('a short excerpt is found', () => {
   const excerpt = docs[0].text.split(' ').slice(120, 160).join(' ');
   assert.equal(rankMatches(index, excerpt, keys, 3)[0].key, 'a');
+});
+
+test('scattered shared words alone score low', () => {
+  // Every word of the license appears in the page, but never two in a row.
+  const small = buildIndex([{ key: 's', text: words('alpha', 60) }]);
+  const page = Array.from({ length: 60 }, (_, i) => `alpha${59 - i} ${words(`page${i}x`, 60)}`).join(' ');
+  const [top] = rankMatches(small, page, ['s'], 3);
+  assert.equal(top.containment, 100);
+  assert.ok(top.score < 5);
+});
+
+test('score is the word overlap when texts are close in length', () => {
+  const changed = docs[0].text.split(' ').map((w, i) => (i % 10 ? w : `new${i}`)).join(' ');
+  const [top] = rankMatches(index, changed, keys, 3);
+  assert.equal(top.key, 'a');
+  assert.equal(top.overlap.toFixed(2), (100 * 180 / 220).toFixed(2));
+  assert.equal(top.score, top.overlap);
+});
+
+test('common subsequence matches a plain table across 32-token blocks', () => {
+  let seed = 5;
+  const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 300; round++) {
+    const a = Array.from({ length: random(110) }, () => random(6));
+    const b = Array.from({ length: random(110) }, () => random(6));
+    let row = new Array(b.length + 1).fill(0);
+    for (const x of a) {
+      const next = [0];
+      b.forEach((y, j) => next.push(x === y ? row[j] + 1 : Math.max(row[j + 1], next[j])));
+      row = next;
+    }
+    assert.equal(commonSubsequenceLength(a, b), row[b.length]);
+  }
 });
 
 test('edit distance counts token edits across 32-token blocks', () => {
