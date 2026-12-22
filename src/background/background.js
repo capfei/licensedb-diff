@@ -6,6 +6,7 @@ import DiffMatchPatch from "../lib/diff_match_patch.js";
 import { SCAN_DEFAULTS, SCAN_ENDPOINTS } from "../shared/scan-defaults.js";
 import { UI_DEFAULTS, BADGE_STYLES, BADGE_DEFAULT } from "../shared/ui-defaults.js";
 import ext from "../shared/ext-api.js";
+import { buildIndex, rankMatches, compileTemplate, matchTemplate } from "../shared/matcher.js";
 
 const AUTO_REFRESH_ALARM = 'licensedb-auto-refresh';
 const AUTO_REFRESH_DAYS = 14;
@@ -14,18 +15,7 @@ const AUTO_REFRESH_DAYS = 14;
 const CONFIG = {
   scan: {
     maxResults: SCAN_DEFAULTS.maxResults,
-    finalThresholdPct: SCAN_DEFAULTS.minSimilarityPct,
-    baseApproxThresholdPct: 10,
-    maxDiffCandidates: 120,
-    batchSize: 60,
-    longText: { length: 5000, diffTimeout: 0.05, approxAdd: 0, maxDiff: 30 },
-    mediumText: { length: 2000, diffTimeout: 0.10, approxAdd: 2, maxDiff: 50 },
-    shortText: { diffTimeout: 0.15, approxAdd: 0, maxDiff: 80 }
-  },
-  quickFilter: {
-    minLengthRatio: 0.4,
-    maxLengthRatio: 3.5,
-    overlapFraction: 0.15
+    finalThresholdPct: SCAN_DEFAULTS.minSimilarityPct
   }
 };
 
@@ -54,8 +44,8 @@ function normalizeSource(value) {
 currentScanFilter = normalizeFilter(UI_DEFAULTS.scanFilter);
 
 const dmp = new DiffMatchPatch();
-// In-memory cache of license term-frequency vectors (populated on demand)
-let licenseVectorsCache = null; // { license_key: { word: freq, ... } }
+// In-memory search index shared by every tab: Promise<{ index, texts }>
+let searchIndexPromise = null;
 
 // Track which tabs are currently running scans: tabId -> { cancelled, traceId }
 const activeScans = new Map();
@@ -69,12 +59,40 @@ class ScanCancelledError extends Error {
   }
 }
 
+// Tab events are only watched while a scan is running. A permanent listener
+// would wake the background script on every navigation in every tab.
+function onScanTabRemoved(tabId) {
+  cancelScanForTab(tabId, 'tab closed');
+}
+
+function onScanTabUpdated(tabId, changeInfo) {
+  if (changeInfo.status === 'loading') cancelScanForTab(tabId, 'tab navigated');
+}
+
+function beginScan(tabId, controller) {
+  if (!activeScans.size) {
+    ext.tabs.onRemoved.addListener(onScanTabRemoved);
+    ext.tabs.onUpdated.addListener(onScanTabUpdated);
+  }
+  activeScans.set(tabId, controller);
+}
+
+function endScan(tabId, controller) {
+  // A cancelled scan may unwind after a replacement scan has registered.
+  if (activeScans.get(tabId) !== controller) return;
+  activeScans.delete(tabId);
+  if (!activeScans.size) {
+    ext.tabs.onRemoved.removeListener(onScanTabRemoved);
+    ext.tabs.onUpdated.removeListener(onScanTabUpdated);
+  }
+}
+
 function cancelScanForTab(tabId, reason = 'user closed panel') {
   const controller = activeScans.get(tabId);
   if (!controller) return false;
   controller.cancelled = true;
   // Free the slot now so a replacement scan can start before this one unwinds.
-  activeScans.delete(tabId);
+  endScan(tabId, controller);
   console.info(`[LicenseMatch][${controller.traceId}] scan cancelled (${reason})`, { tabId });
   return true;
 }
@@ -327,134 +345,6 @@ function parseTemplateVarFields(content) {
   return result;
 }
 
-function escapeRegExpText(text) {
-  let escaped = text
-    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // B.4: normalize whitespace to \s+
-  escaped = escaped.replace(/\\\s\+|\s+/g, '\\s+');
-  // B.6.3: hyphens/dashes equivalent
-  escaped = escaped.replace(/[-\u2013\u2014]/g, '[-\\u2013\\u2014]');
-  // B.6.4: quote variants equivalent
-  escaped = escaped.replace(/["\u201C\u201D\u00AB\u00BB\u201E]/g, '["\\u201C\\u201D\\u00AB\\u00BB\\u201E]');
-  escaped = escaped.replace(/['\u2018\u2019\u201A\u201B]/g, "['\\u2018\\u2019\\u201A\\u201B]");
-  return escaped;
-}
-
-// Compile an SPDX template string into a JavaScript RegExp
-function compileSpdxTemplateRegex(templateStr) {
-  const segments = parseSpdxTemplate(templateStr);
-  if (!segments || !segments.length) return null;
-
-  // Build regex parts from segments, handling whitespace at boundaries between
-  // text and non-text segments (var, beginOptional, endOptional).  The SPDX
-  // templates embed formatting spaces around <<var>> tags that are not present
-  // in actual license text, so boundary whitespace must be made flexible.
-  const parts = [];
-
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    switch (seg.type) {
-      case 'text': {
-        // Trim whitespace from edges adjacent to non-text segments
-        // (including the very first/last segments where prev/next is undefined)
-        let text = seg.value;
-        const prev = segments[i - 1];
-        const next = segments[i + 1];
-        if (!prev || prev.type !== 'text') text = text.replace(/^\s+/, '');
-        if (!next || next.type !== 'text') text = text.replace(/\s+$/, '');
-
-        if (!text.length) {
-          // Segment was purely whitespace between two non-text segments
-          parts.push('\\s*?');
-        } else {
-          parts.push(escapeRegExpText(text));
-        }
-        break;
-      }
-      case 'var':
-        // Insert flexible whitespace before var if previous part doesn't end
-        // with a whitespace pattern already
-        if (parts.length && !/\\s[*+]\??$/.test(parts[parts.length - 1])) {
-          parts.push('\\s*?');
-        }
-        parts.push('(?:' + seg.match + ')');
-        // Flexible whitespace after var
-        parts.push('\\s*?');
-        break;
-      case 'beginOptional':
-        if (parts.length && !/\\s[*+]\??$/.test(parts[parts.length - 1])) {
-          parts.push('\\s*?');
-        }
-        parts.push('(?:');
-        break;
-      case 'endOptional':
-        parts.push(')?');
-        parts.push('\\s*?');
-        break;
-    }
-  }
-
-  // Collapse consecutive \s* / \s*? into a single lazy \s*?
-  const regexStr = parts.join('')
-    .replace(/(\\s[*+]\??){2,}/g, '\\s*?');
-
-  try {
-    return new RegExp('^\\s*' + regexStr + '\\s*$', 'is');
-  } catch (e) {
-    console.warn('[SPDX Template] Failed to compile regex:', e.message);
-    return null;
-  }
-}
-
-// Test if input text matches an SPDX license template
-// SAFETY: JavaScript's RegExp has no timeout, and SPDX templates with many
-// <<var>> tags can produce regexes that catastrophically backtrack on long
-// inputs (e.g., Artistic-2.0 against an 8KB+ selection). When the input is
-// large, skip the template match and rely on the diff / token-Levenshtein
-// scoring instead, which is already strong for long selections.
-const SPDX_TEMPLATE_MAX_INPUT = 4000;
-function testSpdxTemplateMatch(templateStr, inputText) {
-  if (!templateStr || !inputText) return false;
-  if (inputText.length > SPDX_TEMPLATE_MAX_INPUT) return false;
-  const regex = compileSpdxTemplateRegex(templateStr);
-  if (!regex) return false;
-  try {
-    return regex.test(inputText);
-  } catch (e) {
-    console.warn('[SPDX Template] Regex test error:', e.message);
-    return false;
-  }
-}
-
-// Extract only the fixed (non-variable, non-optional) text from a template
-function extractTemplateFixedText(templateStr) {
-  const segments = parseSpdxTemplate(templateStr);
-  if (!segments) return '';
-  let optionalDepth = 0;
-  const fixedParts = [];
-  for (const seg of segments) {
-    if (seg.type === 'beginOptional') { optionalDepth++; continue; }
-    if (seg.type === 'endOptional') { optionalDepth = Math.max(0, optionalDepth - 1); continue; }
-    if (optionalDepth > 0) continue;
-    if (seg.type === 'text') fixedParts.push(seg.value);
-    // skip 'var' segments — they are replaceable
-  }
-  return fixedParts.join(' ').replace(/\s+/g, ' ').trim().toLowerCase();
-}
-
-// Compute how well the fixed text portions of a template appear in the input
-function computeTemplateFixedScore(fixedText, inputText) {
-  if (!fixedText) return 1;
-  const inputLower = inputText.toLowerCase().replace(/\s+/g, ' ');
-  const fixedWords = fixedText.split(/\s+/).filter(Boolean);
-  if (!fixedWords.length) return 1;
-  let matched = 0;
-  for (const word of fixedWords) {
-    if (inputLower.includes(word)) matched++;
-  }
-  return matched / fixedWords.length;
-}
-
 async function fetchSpdxIndexes(noCache = false) {
   const fetchOptions = noCache ? { cache: 'no-cache' } : undefined;
   const [licensesResp, exceptionsResp] = await Promise.all([
@@ -552,9 +442,8 @@ async function syncSpdxDatabase({ noCache = false, progressStart = null, progres
     }
   }
 
-  // Invalidate caches once after all entries are processed, not per-entry
-  licenseVectorsCache = null;
-  docFreqCache = null;
+  // Invalidate the search index once after all entries are processed
+  searchIndexPromise = null;
 
   await cacheSpdxListVersion(versionInfo);
   await markSpdxInitialized(versionInfo);
@@ -571,7 +460,15 @@ async function ensureSpdxDataInitialized() {
   return true;
 }
 
-async function preloadLicenseDatabase() {
+// Startup, install and the first scan can all ask for the database at once;
+// they share one download instead of each starting their own.
+let databaseLoadPromise = null;
+function preloadLicenseDatabase() {
+  databaseLoadPromise ||= loadLicenseDatabase().finally(() => { databaseLoadPromise = null; });
+  return databaseLoadPromise;
+}
+
+async function loadLicenseDatabase() {
   try {
     // Check if already initialized
     const isInitialized = await isDatabaseInitialized();
@@ -585,8 +482,9 @@ async function preloadLicenseDatabase() {
     updateBadge('orange');
 
     // First, fetch the license index
-    const licenseList = await fetch(SCAN_ENDPOINTS.scancodeIndexJson)
-      .then(response => response.json());
+    const indexResponse = await fetch(SCAN_ENDPOINTS.scancodeIndexJson);
+    if (!indexResponse.ok) throw new Error(`Failed to fetch license index: ${indexResponse.status}`);
+    const licenseList = await indexResponse.json();
 
     // Store all licenses (including deprecated) so users can choose to include them
     const licenses = licenseList;
@@ -849,204 +747,45 @@ function computeDiffSimilarities(diff, lenA, lenB) {
   };
 }
 
-function tokenizeNormalizedText(text) {
-  return String(text || '')
-    .toLowerCase()
-    .replace(/[^\w\s]/g, ' ')
-    .split(/\s+/)
-    .filter(Boolean);
-}
+async function loadSearchIndex() {
+  const db = await openDatabase();
+  const readAll = (storeName) => promisifyRequest(
+    db.transaction([storeName], 'readonly').objectStore(storeName).getAll()
+  );
+  const [licenseRecords, spdxRecords, entries] = await Promise.all([
+    readAll('licenses'),
+    readAll('spdx_entries'),
+    getCombinedScanIndex(FILTER_OPTIONS.BOTH, { includeDeprecated: true })
+  ]);
 
-function tokenLevenshteinDistance(tokensA, tokensB) {
-  const aLen = tokensA.length;
-  const bLen = tokensB.length;
-  if (!aLen) return bLen;
-  if (!bLen) return aLen;
-
-  let previous = new Array(bLen + 1);
-  let current = new Array(bLen + 1);
-
-  for (let j = 0; j <= bLen; j++) previous[j] = j;
-
-  for (let i = 1; i <= aLen; i++) {
-    current[0] = i;
-    const aToken = tokensA[i - 1];
-    for (let j = 1; j <= bLen; j++) {
-      const bToken = tokensB[j - 1];
-      const cost = aToken === bToken ? 0 : 1;
-      const del = previous[j] + 1;
-      const ins = current[j - 1] + 1;
-      const sub = previous[j - 1] + cost;
-      current[j] = Math.min(del, ins, sub);
-    }
-    [previous, current] = [current, previous];
+  const texts = new Map();
+  for (const { license_key: key, data } of licenseRecords) {
+    texts.set(key, { name: data?.name, text: data?.text || '' });
+  }
+  for (const { entry_key: key, data } of spdxRecords) {
+    texts.set(key, { name: data?.name, text: data?.text || '', template: data?.template || '' });
   }
 
-  return previous[bLen];
+  // Entries whose download failed earlier get another attempt here.
+  const missing = entries.filter((entry) => !texts.has(entry.storeKey));
+  await Promise.all(missing.map(async (entry) => {
+    const data = await loadScanEntryData(entry).catch(() => null);
+    if (data) texts.set(entry.storeKey, data);
+  }));
+
+  const docs = [];
+  for (const [key, { text }] of texts) if (text) docs.push({ key, text });
+  return { index: buildIndex(docs), texts };
 }
 
-function tokenLevenshteinSimilarityPct(tokensA, tokensB) {
-  const maxLen = Math.max(tokensA.length, tokensB.length) || 1;
-  const distance = tokenLevenshteinDistance(tokensA, tokensB);
-  return (1 - (distance / maxLen)) * 100;
-}
-
-// Quick similarity check for pre-filtering
-function quickSimilarityCheck(textVector, licenseVector) {
-  const textKeys = Object.keys(textVector);
-  const licenseKeys = Object.keys(licenseVector);
-  const lengthRatio = textKeys.length / (licenseKeys.length || 1);
-  if (lengthRatio < CONFIG.quickFilter.minLengthRatio || lengthRatio > CONFIG.quickFilter.maxLengthRatio) return false;
-  const textKeySet = new Set(textKeys);
-  let intersection = 0;
-  const minNeeded = Math.min(textKeys.length, licenseKeys.length) * CONFIG.quickFilter.overlapFraction; // overlap fraction of smaller set
-  for (const k of textKeySet) {
-    if (licenseVector[k] !== undefined) {
-      intersection++;
-      if (intersection >= minNeeded) return true;
-    }
+// Concurrent scans await the same promise, so none can see a half-built index.
+function getSearchIndex() {
+  if (!searchIndexPromise) {
+    const pending = loadSearchIndex();
+    searchIndexPromise = pending;
+    pending.catch(() => { if (searchIndexPromise === pending) searchIndexPromise = null; });
   }
-  return false;
-}
-
-// Approximate character similarity using token overlap without running diff
-// We estimate overlapping characters as sum(min(freqA, freqB) * word.length) over shared words
-// Returns a fraction (0..1) similar in scale to computeCharSimilarityFromDiff
-function approximateCharSimilarity(textVector, licenseVector, wordLenCache, lenSelected, lenLicense) {
-  let sharedChars = 0;
-  for (const word in textVector) {
-    if (licenseVector[word]) {
-      const overlapFreq = Math.min(textVector[word], licenseVector[word]);
-      const wlen = wordLenCache[word] || word.length; // wordLenCache speeds repeated lookups
-      sharedChars += overlapFreq * wlen;
-    }
-  }
-  const denom = (lenSelected + lenLicense) / 2 || 1;
-  return sharedChars / denom;
-}
-
-function estimateTextLengthFromVector(vector) {
-  if (!vector || typeof vector !== 'object') return 0;
-  let words = 0;
-  let chars = 0;
-  for (const term in vector) {
-    const freq = Number(vector[term]) || 0;
-    if (!freq) continue;
-    words += freq;
-    chars += term.length * freq;
-  }
-  const spaces = Math.max(0, words - 1);
-  return chars + spaces;
-}
-
-// Load all stored vectors once (or as many as available). Missing vectors can be generated lazily.
-async function loadAllVectors() {
-  if (licenseVectorsCache) return licenseVectorsCache;
-  licenseVectorsCache = {};
-  try {
-    const db = await openDatabase();
-    const loadStoreVectors = (storeName) => new Promise((resolve) => {
-      const tx = db.transaction([storeName], 'readonly');
-      const store = tx.objectStore(storeName);
-      const request = store.openCursor();
-      request.onsuccess = (e) => {
-        const cursor = e.target.result;
-        if (cursor) {
-          const key = cursor.key;
-          licenseVectorsCache[key] = cursor.value.data;
-          cursor.continue();
-        } else {
-          resolve();
-        }
-      };
-      request.onerror = () => resolve();
-    });
-
-    await loadStoreVectors('vectors');
-    if (db.objectStoreNames.contains('spdx_vectors')) {
-      await loadStoreVectors('spdx_vectors');
-    }
-  } catch (e) {
-    console.warn('Vector preload skipped due to error:', e);
-  }
-  return licenseVectorsCache;
-}
-
-// Added caches for advanced similarity metrics
-let docFreqCache = null;          // { term: documentFrequency }
-let totalDocsCache = 0;
-const licenseShingleCache = {};   // { license_key: Set<string> }
-
-// Build document frequency map from all license vectors (presence-based)
-async function buildDocFreq() {
-  if (docFreqCache) return docFreqCache;
-  await loadAllVectors();
-  docFreqCache = {};
-  const seen = licenseVectorsCache || {};
-  totalDocsCache = 0;
-  for (const lic in seen) {
-    const vec = seen[lic];
-    if (!vec) continue;
-    totalDocsCache++;
-    for (const term in vec) {
-      docFreqCache[term] = (docFreqCache[term] || 0) + 1;
-    }
-  }
-  return docFreqCache;
-}
-
-function buildTfidfVector(termFreq, docFreq, totalDocs) {
-  const vec = {};
-  for (const term in termFreq) {
-    const tf = termFreq[term];
-    const df = docFreq[term] || 1;
-    // log(1 + N/df) to keep values in a modest range
-    const idf = Math.log(1 + totalDocs / df);
-    vec[term] = tf * idf;
-  }
-  return vec;
-}
-
-function cosine(a, b) {
-  let dot = 0, na = 0, nb = 0;
-  for (const t in a) {
-    const av = a[t];
-    na += av * av;
-    if (b[t]) dot += av * b[t];
-  }
-  for (const t in b) {
-    const bv = b[t];
-    nb += bv * bv;
-  }
-  if (!na || !nb) return 0;
-  return dot / (Math.sqrt(na) * Math.sqrt(nb));
-}
-
-// Overlap coefficient (containment): |A ∩ B| / min(|A|, |B|)
-function overlapCoefficient(aKeysArr, bKeysArr) {
-  if (!aKeysArr.length || !bKeysArr.length) return 0;
-  const small = aKeysArr.length < bKeysArr.length ? aKeysArr : bKeysArr;
-  const largeSet = new Set(aKeysArr.length < bKeysArr.length ? bKeysArr : aKeysArr);
-  let inter = 0;
-  for (const k of small) if (largeSet.has(k)) inter++;
-  return inter / small.length;
-}
-
-// 5-word shingles (can tweak k via arg)
-function buildShingles(words, k = 5) {
-  const out = new Set();
-  if (words.length < k) return out;
-  for (let i = 0; i <= words.length - k; i++) {
-    out.add(words.slice(i, i + k).join(' '));
-  }
-  return out;
-}
-
-function jaccard(setA, setB) {
-  if (!setA.size || !setB.size) return 0;
-  let inter = 0;
-  for (const v of setA) if (setB.has(v)) inter++;
-  return inter / (setA.size + setB.size - inter || 1);
+  return searchIndexPromise;
 }
 
 // Load user settings (with defaults from CONFIG)
@@ -1186,8 +925,6 @@ async function loadScanEntryData(entry) {
   if (text) {
     const vector = createTextVector(text);
     await putStoreRecord('spdx_vectors', { entry_key: entry.storeKey, data: vector });
-    licenseVectorsCache = null;
-    docFreqCache = null;
   }
 
   return {
@@ -1201,500 +938,75 @@ async function loadScanEntryData(entry) {
 }
 
 /**
- * Main similarity pipeline: approximate prefilter then diff refinement.
- * Ensures up to CONFIG.scan.maxResults returned; fills remaining with lower scores if needed.
+ * Find the closest licenses and exceptions for a selection.
  * @param {string} text Raw user-selected text
- * @param {(progress: {checked:number,total:number,promising:number,message:string})=>void} sendProgress progress callback
- * @returns {Promise<Array<{license:string,name:string,spdx:string,charSimilarity:string,score:string,diff:string,link:string}>>}
+ * @param {(progress: {checked:number,total:number,message:string})=>void} sendProgress
+ * @returns {Promise<Array<object>>} Best matches first, at most the user's maximum
  */
 async function fetchLicenses(text, sendProgress, options = {}) {
-  const scanFilter = normalizeFilter(options.filter || currentScanFilter);
   const throwIfCancelled = options.throwIfCancelled || (() => {});
-  const originalSelected = text;
-  // Ensure database initialized
   if (!(await isDatabaseInitialized())) {
-    sendProgress({ checked: 0, total: 1, promising: 0, message: 'Initializing license database...' });
+    await sendProgress({ checked: 0, total: 1, message: 'Initializing license database...' });
     await preloadLicenseDatabase();
   }
 
-  const prevTimeout = dmp.Diff_Timeout;
+  const settings = await loadUserSettings();
+  const maxResults = Math.max(1, Math.min(100, parseInt(settings.maxResults, 10) || CONFIG.scan.maxResults));
+  const minScoreSetting = Number(settings.minSimilarityPct ?? CONFIG.scan.finalThresholdPct);
+  const minScore = Math.max(0, Math.min(100, Number.isFinite(minScoreSetting) ? minScoreSetting : 0));
+  const entries = await getCombinedScanIndex(normalizeFilter(options.filter || currentScanFilter), {
+    includeDeprecated: !!(options.includeDeprecated ?? settings.includeDeprecated),
+    scanSource: normalizeSource(options.scanSource ?? settings.scanSource)
+  });
+  if (!entries.length) return [];
 
-  try {
-    // User settings
-    const userSettings = await loadUserSettings();
-    const MAX_RESULTS = Math.max(1, Math.min(100, parseInt(userSettings.maxResults ?? CONFIG.scan.maxResults, 10)));
-    const FINAL_THRESHOLD = Math.max(0, Math.min(100, Number(userSettings.minSimilarityPct ?? CONFIG.scan.finalThresholdPct)));
-    const includeDeprecated = !!(options.includeDeprecated ?? userSettings.includeDeprecated);
-    const scanSource = normalizeSource(options.scanSource ?? userSettings.scanSource ?? 'both');
+  await sendProgress({ checked: 0, total: entries.length, message: 'Loading licenses...' });
+  const { index, texts } = await getSearchIndex();
+  throwIfCancelled();
+  await sendProgress({ checked: entries.length, total: entries.length, message: `Comparing ${entries.length} licenses...` });
+  throwIfCancelled();
 
-    const combinedIndex = await getCombinedScanIndex(scanFilter, { includeDeprecated, scanSource });
-    if (!combinedIndex.length) {
-      console.warn('[LicenseMatch] No entries match filter', scanFilter);
-      return [];
-    }
-    const licenses = combinedIndex;
+  const byKey = new Map(entries.map((entry) => [entry.storeKey, entry]));
+  // Rank a few extra so a template match just below the cut can still surface.
+  const ranked = rankMatches(index, text, [...byKey.keys()], maxResults + 20);
 
-    // Internal knobs
-    const BASE_APPROX_THRESHOLD = CONFIG.scan.baseApproxThresholdPct;
-    const MAX_DIFF_CANDIDATES = CONFIG.scan.maxDiffCandidates;
-    const batchSize = CONFIG.scan.batchSize;
-
-    // Normalize selection
-    const selectedNormalized = normalizeLicenseText(text);
-    const selectedLength = selectedNormalized.length;
-    const canonSelected = canonicalizeForDiff(selectedNormalized);
-    const selectedTokens = tokenizeNormalizedText(selectedNormalized);
-    const isLongSelection = selectedLength > CONFIG.scan.longText.length;
-
-    // Selection fingerprint (debug)
-    (function fingerprint() {
-      try {
-        let h = 2166136261 >>> 0;
-        for (let i = 0; i < canonSelected.length; i++) {
-          h ^= canonSelected.charCodeAt(i);
-          h = (h * 16777619) >>> 0;
-        }
-        console.log('[LicenseMatch][SelFingerprint]', {
-          selLen: selectedNormalized.length,
-            canonLen: canonSelected.length,
-            hash: 'fnv32-' + h.toString(16)
-        });
-      } catch (_) { /* ignore */ }
-    })();
-
-    // Dynamic thresholds
-    let approxThreshold;
-    let dynamicMaxDiff;
-    if (selectedLength > CONFIG.scan.longText.length) {
-      approxThreshold = BASE_APPROX_THRESHOLD + CONFIG.scan.longText.approxAdd;
-      dynamicMaxDiff = CONFIG.scan.longText.maxDiff;
-    } else if (selectedLength > CONFIG.scan.mediumText.length) {
-      approxThreshold = BASE_APPROX_THRESHOLD + CONFIG.scan.mediumText.approxAdd;
-      dynamicMaxDiff = CONFIG.scan.mediumText.maxDiff;
-    } else {
-      approxThreshold = BASE_APPROX_THRESHOLD + CONFIG.scan.shortText.approxAdd;
-      dynamicMaxDiff = CONFIG.scan.shortText.maxDiff;
-    }
-    dynamicMaxDiff = Math.min(dynamicMaxDiff, MAX_DIFF_CANDIDATES);
-
-    // Selection vector + caches
-    const textVector = createTextVector(selectedNormalized);
-    const selWords = Object.keys(textVector);
-
-    await loadAllVectors();
-    await buildDocFreq().catch(() => {});
-
-    const selTfidf = docFreqCache ? buildTfidfVector(textVector, docFreqCache, totalDocsCache || 1) : null;
-    const selShingles = buildShingles(selWords, 5);
-
-    const wordLenCache = {};
-    for (const w in textVector) wordLenCache[w] = w.length;
-
-    // Progress counters
-    const totalLicenses = licenses.length;
-    let checkedLicenses = 0;
-    let approxPromising = 0;
-    await sendProgress({ checked: 0, total: totalLicenses, promising: 0, message: 'Scanning (approx phase)...' });
-
-    const approxCandidates = [];
-    let quickPass = 0, quickFail = 0, approxBelow = 0;
-    const startApprox = performance.now();
-
-    // approximate pass
-    for (let i = 0; i < licenses.length; i += batchSize) {
-      throwIfCancelled();
-      const batch = licenses.slice(i, i + batchSize);
-      const batchResults = await Promise.all(batch.map(async (lic) => {
-        try {
-          let licenseVector = licenseVectorsCache[lic.storeKey];
-          if (!licenseVector) {
-            const licData = await loadScanEntryData(lic).catch(() => null);
-            if (!licData || !licData.text) return null;
-            const licenseTextNorm = normalizeLicenseText(licData.text);
-            licenseVector = createTextVector(licenseTextNorm);
-            licenseVectorsCache[lic.storeKey] = licenseVector;
-          }
-
-          const estimatedLicenseLen = estimateTextLengthFromVector(licenseVector);
-
-        // Quick structural filter
-        if (!quickSimilarityCheck(textVector, licenseVector)) {
-          quickFail++;
-          return null;
-        }
-        quickPass++;
-
-        // Approx char similarity (%)
-        const approxPct = approximateCharSimilarity(
-          textVector, licenseVector, wordLenCache,
-          selectedLength, estimatedLicenseLen || selectedLength
-        ) * 100;
-
-        // Hybrid light metrics
-        const licWords = Object.keys(licenseVector);
-        const overlapCoeffVal = overlapCoefficient(selWords, licWords);
-        let cosineVal = 0;
-        if (selTfidf) {
-          const licTfidf = buildTfidfVector(licenseVector, docFreqCache, totalDocsCache || 1);
-          cosineVal = cosine(selTfidf, licTfidf);
-        }
-        let shingleJac = 0;
-        if (selShingles.size) {
-          let licShingles = licenseShingleCache[lic.storeKey];
-          if (!licShingles) {
-            licShingles = buildShingles(licWords, 5);
-            licenseShingleCache[lic.storeKey] = licShingles;
-          }
-          if (licShingles.size) shingleJac = jaccard(selShingles, licShingles);
-        }
-
-        // Keep the approximate phase vector-only; defer full text loading to diff stage.
-        const segSimPct = 0;
-
-        // Blend: conservative weighted blend. For short selections, ignore segSimPct.
-        const combined = isLongSelection
-          ? Math.max(
-              segSimPct,
-              (
-                0.42 * (approxPct) +
-                0.28 * (overlapCoeffVal * 100) +
-                0.18 * (cosineVal * 100) +
-                0.12 * (shingleJac * 100)
-              )
-            )
-          : (
-              0.50 * (approxPct) +
-              0.30 * (overlapCoeffVal * 100) +
-              0.20 * (cosineVal * 100)
-            );
-
-        // Pass if any component is reasonably good
-        const pass =
-          combined >= (approxThreshold - 1) ||
-          approxPct >= approxThreshold ||
-          overlapCoeffVal >= 0.42 ||
-          cosineVal >= 0.22 ||
-          (isLongSelection && segSimPct >= (approxThreshold + 2));
-
-        if (!pass) {
-          approxBelow++;
-          return null;
-        }
-
-        return {
-          entry: lic,
-          license: lic.key,
-          spdx: lic.spdx || lic.key,
-          source: lic.source,
-          cacheKey: lic.storeKey,
-          approxSimilarity: combined,
-          rawApprox: approxPct,
-          overlapCoeff: overlapCoeffVal,
-          cosine: cosineVal,
-          shingleJac,
-          segSimPct
-        };
-        } catch {
-          return null;
-        }
-      })); // correct closure: Promise.all( batch.map(fn )
-
-      // Small cooperative yield to avoid blocking
-      await new Promise(r => setTimeout(r, 0));
-
-      for (const r of batchResults) if (r) approxCandidates.push(r);
-      checkedLicenses += batch.length;
-      approxPromising = approxCandidates.length;
-      await sendProgress({
-        checked: checkedLicenses,
-        total: totalLicenses,
-        promising: approxPromising,
-        message: 'Scanning (approx phase)...'
-      });
-    }
-
-    console.log(
-      `[LicenseMatch][Approx] licenses=${totalLicenses} quickPass=${quickPass} quickFail=${quickFail} kept=${approxCandidates.length} ` +
-      `approxBelow=${approxBelow} threshold=${approxThreshold} timeMs=${(performance.now() - startApprox).toFixed(1)}`
-    );
-
-    // Fallback if very few candidates
-    if (approxCandidates.length < 5) {
-      console.info(`[LicenseMatch] Fallback (<5 candidates).`);
-      const textTokenSet = new Set(selWords);
-      const overlapScores = [];
-      for (const lic of licenses) {
-        try {
-          const vec = licenseVectorsCache[lic.storeKey];
-          if (!vec) continue;
-          const licKeys = Object.keys(vec);
-          let overlapCount = 0;
-          for (const t of licKeys) {
-            if (textTokenSet.has(t)) overlapCount++;
-          }
-          if (!overlapCount) continue;
-          const overlapCoeffVal = overlapCount / Math.min(textTokenSet.size, licKeys.length);
-          overlapScores.push({ lic, overlapCoeffVal, overlapCount });
-        } catch { /* ignore */ }
-      }
-      overlapScores.sort((a, b) => b.overlapCoeffVal - a.overlapCoeffVal || b.overlapCount - a.overlapCount);
-      for (const s of overlapScores.slice(0, 40)) {
-        try {
-          approxCandidates.push({
-            entry: s.lic,
-            license: s.lic.key,
-            spdx: s.lic.spdx || s.lic.key,
-            source: s.lic.source,
-            cacheKey: s.lic.storeKey,
-            approxSimilarity: s.overlapCoeffVal * 100,
-            overlapCoeff: s.overlapCoeffVal
-          });
-        } catch { /* ignore */ }
-      }
-      console.info(`[LicenseMatch] Fallback expanded candidates to ${approxCandidates.length}.`);
-    }
-
-    // Sort by strongest signal: for long, consider segSim; for short, use approxSimilarity
-    approxCandidates.sort((a, b) => {
-      const aKey = isLongSelection ? Math.max(a.approxSimilarity || 0, a.segSimPct || 0) : (a.approxSimilarity || 0);
-      const bKey = isLongSelection ? Math.max(b.approxSimilarity || 0, b.segSimPct || 0) : (b.approxSimilarity || 0);
-      return bKey - aKey;
-    });
-
-    // Slightly widen diff pool for longer texts
-    if (selectedLength > CONFIG.scan.mediumText.length) {
-      dynamicMaxDiff = Math.min(dynamicMaxDiff + 10, MAX_DIFF_CANDIDATES);
-    }
-
-    // Diff cap (simple)
-    let effectiveDiffCap = Math.min(MAX_RESULTS * 2, dynamicMaxDiff, MAX_DIFF_CANDIDATES);
-
-    // Prepare diff
-    let baseDiffTimeout;
-    if (selectedLength > CONFIG.scan.longText.length) baseDiffTimeout = 0.08;
-    else if (selectedLength > CONFIG.scan.mediumText.length) baseDiffTimeout = 0.14;
-    else baseDiffTimeout = 0.18;
-    dmp.Diff_Timeout = baseDiffTimeout;
-
-    const DIFF_BUDGET_MS = selectedLength > 20000 ? 8000 :
-                         selectedLength > 10000 ? 5000 :
-                         selectedLength > 6000  ? 4000 :
-                         selectedLength > 3000  ? 3500 : 3200;
-
-    const refined = [];
-    const startDiffPhase = performance.now();
-    let escalationsUsed = 0;
-    const MAX_ESCALATIONS = 10;
-    let diffEvaluated = 0;
-    let budgetExceeded = false; // track budget exhaustion
-
-    function shouldEscalate(candidate, sims) {
-      if (sims.containmentPct >= 5) return false;
-      return (candidate.approxSimilarity || 0) >= (approxThreshold + 12);
-    }
-
-    async function runDiffs(cands) {
-      await sendProgress({
-        checked: checkedLicenses,
-        total: totalLicenses,
-        promising: cands.length,
-        message: `Refining 0/${cands.length}...`
-      });
-      for (let idx = 0; idx < cands.length; idx++) {
-        throwIfCancelled();
-        if ((performance.now() - startDiffPhase) > DIFF_BUDGET_MS) {
-          console.info('[LicenseMatch][Diff] Budget exceeded; stopping.');
-          budgetExceeded = true;
-          break;
-        }
-        if (idx >= effectiveDiffCap) break;
-
-        const cand = cands[idx];
-        try {
-          if (!cand.licenseText) {
-            const hydrated = await loadScanEntryData(cand.entry).catch(() => null);
-            if (!hydrated || !hydrated.text) {
-              continue;
-            }
-            cand.licenseText = normalizeLicenseText(hydrated.text);
-            cand.license = hydrated.license;
-            cand.name = hydrated.name;
-            cand.spdx = hydrated.spdx;
-            cand.cacheKey = hydrated.key;
-            cand.template = hydrated.template || '';
-          }
-
-          const canonLic = cand.canonLicense || canonicalizeForDiff(cand.licenseText);
-
-          // Cap timeout even for top candidates to avoid stalling
-          const saved = dmp.Diff_Timeout;
-          if (isLongSelection && idx < 3) {
-            dmp.Diff_Timeout = Math.max(baseDiffTimeout, 0.8); // was 0 (unlimited), now capped
-          } else {
-            dmp.Diff_Timeout = baseDiffTimeout;
-          }
-
-          let diffChars = dmp.diff_main(canonLic, canonSelected);
-          dmp.diff_cleanupSemantic(diffChars);
-          let sims = computeDiffSimilarities(diffChars, canonLic.length, canonSelected.length);
-
-          // If segment similarity was good but containment low, try one escalation (only for long selections)
-          if (isLongSelection && cand.segSimPct >= (approxThreshold + 6) && sims.containmentPct < FINAL_THRESHOLD) {
-            dmp.Diff_Timeout = Math.max(saved, 0.6);
-            diffChars = dmp.diff_main(canonLic, canonSelected);
-            dmp.diff_cleanupSemantic(diffChars);
-            sims = computeDiffSimilarities(diffChars, canonLic.length, canonSelected.length);
-          }
-
-          dmp.Diff_Timeout = saved;
-
-          // Token-level scoring: faster and more meaningful than character-level
-          const licenseTokens = tokenizeNormalizedText(cand.licenseText);
-          const tokenLevPct = tokenLevenshteinSimilarityPct(selectedTokens, licenseTokens);
-          const containmentTokenPct = Math.max(0, Math.min(100, (cand.overlapCoeff || 0) * 100));
-          const cosineTokenPct = Math.max(
-            0,
-            Math.min(
-              100,
-              ((cand.cosine ?? cosine(textVector, licenseVectorsCache[cand.cacheKey] || {})) || 0) * 100
-            )
-          );
-
-          let finalScore =
-            0.40 * containmentTokenPct +
-            0.35 * cosineTokenPct +
-            0.25 * tokenLevPct;
-
-          // SPDX template matching: if this is an SPDX entry with a template,
-          // test whether the selected text conforms to the template.
-          // Per SPDX matching guidelines (B.3.4, B.3.5), replaceable and
-          // omittable sections should not lower the match score.
-          let templateMatch = false;
-          if (cand.source === SOURCES.SPDX && cand.template) {
-            try {
-              templateMatch = testSpdxTemplateMatch(cand.template, selectedNormalized);
-              if (templateMatch) {
-                // The text structurally conforms to the license template.
-                // Compute a template-aware score that measures how much of
-                // the fixed (non-variable) text actually matches, rather than
-                // using a flat floor.  This way two different BSD-3-Clause
-                // files with different copyright holders don't both land at
-                // the same flat score.
-                const fixedText = extractTemplateFixedText(cand.template);
-                const templateFixedScore = computeTemplateFixedScore(fixedText, selectedNormalized);
-                // Minimum 90 for any template match; scale remaining 10 pts
-                // by how well the fixed portions match
-                const templateScore = 90 + (templateFixedScore * 10);
-                finalScore = Math.max(finalScore, templateScore);
-              }
-            } catch (tmplErr) {
-              console.warn('[SPDX Template] match test failed for', cand.license, tmplErr.message);
-            }
-          }
-
-          const passes =
-            templateMatch ||
-            containmentTokenPct >= FINAL_THRESHOLD ||
-            finalScore >= FINAL_THRESHOLD;
-
-          if (passes) {
-            refined.push({
-              license: cand.license,
-              name: cand.name,
-              spdx: cand.spdx,
-              source: cand.source || SOURCES.LICENSEDB,
-              deprecated: !!(cand.entry?.raw?.is_deprecated || cand.entry?.raw?.isDeprecatedLicenseId),
-              charSimilarity: finalScore.toFixed(2),
-              diff: null,
-              _licenseText: cand.licenseText,
-              templateMatch,
-              diffMetrics: {
-                containment: containmentTokenPct.toFixed(2),
-                cosine: cosineTokenPct.toFixed(2),
-                tokenLevenshtein: tokenLevPct.toFixed(2)
-              },
-              score: finalScore.toFixed(2),
-              link: (cand.source === SOURCES.SPDX)
-                ? `${SCAN_ENDPOINTS.spdxLicensesBase}/${cand.license}.html`
-                : `${SCAN_ENDPOINTS.scancodeBase}/${cand.license}.html`
-            });
-          }
-        } catch (e) {
-          console.error('[LicenseMatch][DiffErr]', cand?.license, e);
-        }
-
-        diffEvaluated++;
-        if (refined.length >= MAX_RESULTS) break;
-
-        // Yield periodically
-        if (idx % 10 === 0) await new Promise(r => setTimeout(r, 0));
-
-        if (diffEvaluated % 15 === 0) {
-          await sendProgress({
-            checked: checkedLicenses,
-            total: totalLicenses,
-            promising: cands.length,
-            message: `Refining ${diffEvaluated}/${cands.length}...`
-          });
-        }
-      }
-    }
-
-    const toRefine = approxCandidates.slice(0, Math.min(effectiveDiffCap, approxCandidates.length));
-    console.log(
-      `[LicenseMatch][SelectDiff] selectionLen=${selectedLength} approxCandidates=${approxCandidates.length} ` +
-      `refining=${toRefine.length} cap=${effectiveDiffCap} timeout=${baseDiffTimeout} budgetMs=${DIFF_BUDGET_MS}`
-    );
-    await runDiffs(toRefine);
-
-    if (!budgetExceeded &&
-      refined.length < Math.max(2, Math.floor(MAX_RESULTS / 2)) &&
-      (performance.now() - startDiffPhase) < (DIFF_BUDGET_MS * 0.6) &&
-      approxCandidates.length > toRefine.length) {
-
-      const expansion = approxCandidates.slice(
-        toRefine.length,
-        Math.min(approxCandidates.length, toRefine.length + (MAX_RESULTS * 2))
-      );
-      if (expansion.length) {
-        await sendProgress({
-          checked: checkedLicenses,
-          total: totalLicenses,
-          promising: expansion.length,
-          message: `Expanding refinement (+${expansion.length})...`
-        });
-        await runDiffs(expansion);
-      }
-    }
-
-    dmp.Diff_Timeout = prevTimeout;
-
-    console.log('[LicenseMatch][DiffStats]', {
-      diffEvaluated,
-      refined: refined.length,
-      escalationsUsed,
-      timeMs: (performance.now() - startDiffPhase).toFixed(1)
-    });
-
-    // Return results with _licenseText intact; display diffs will be generated
-    // incrementally in processLicenseCheck so results can be streamed to the UI.
-    const finalResults = refined.slice(0, MAX_RESULTS);
-
-    await sendProgress({
-      checked: checkedLicenses,
-      total: totalLicenses,
-      promising: approxCandidates.length,
-      message: refined.length ? `Found ${refined.length} match(es). Generating diffs...` : 'Completed. No significant matches.'
-    });
-
-    return finalResults;
-  } catch (err) {
-    // Bailing out mid-scan would otherwise leave the shared differ retuned.
-    dmp.Diff_Timeout = prevTimeout;
-    if (err instanceof ScanCancelledError) throw err;
-    console.error('Error in fetchLicenses:', err);
-    throw err;
+  for (const match of ranked) {
+    const template = texts.get(match.key)?.template;
+    // Variable and optional sections must not lower the score (SPDX matching
+    // guidelines B.3.4 and B.3.5), so a template match is a full match.
+    match.templateMatch = !!template &&
+      matchTemplate(compileTemplate(parseSpdxTemplate(template)), text);
+    if (match.templateMatch) match.score = 100;
   }
+  ranked.sort((a, b) => b.score - a.score || b.whole - a.whole);
+
+  return ranked
+    .filter((match) => match.score >= minScore)
+    .slice(0, maxResults)
+    .map((match) => {
+      const entry = byKey.get(match.key);
+      const { name, text: licenseText } = texts.get(match.key);
+      const score = match.score.toFixed(2);
+      const base = entry.source === SOURCES.SPDX ? SCAN_ENDPOINTS.spdxLicensesBase : SCAN_ENDPOINTS.scancodeBase;
+      return {
+        license: entry.key,
+        name: name || entry.key,
+        spdx: entry.spdx,
+        source: entry.source,
+        deprecated: !!(entry.raw?.is_deprecated || entry.raw?.isDeprecatedLicenseId),
+        charSimilarity: score,
+        score,
+        diff: null,
+        _licenseText: licenseText,
+        templateMatch: match.templateMatch,
+        diffMetrics: {
+          containment: match.containment.toFixed(2),
+          cosine: match.cosine.toFixed(2),
+          tokenLevenshtein: match.tokenLevenshtein.toFixed(2)
+        },
+        link: `${base}/${entry.key}.html`
+      };
+    });
 }
 
 // Process a license check request
@@ -1723,7 +1035,7 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
   }
 
   const controller = { cancelled: false, traceId };
-  activeScans.set(tabId, controller);
+  beginScan(tabId, controller);
   const throwIfCancelled = () => {
     if (controller.cancelled) throw new ScanCancelledError(traceId);
   };
@@ -1767,11 +1079,6 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
     throwIfCancelled();
 
     if (matches && matches.length > 0) {
-      matches.sort((a, b) => {
-        const aScore = Number.parseFloat(a?.charSimilarity ?? a?.score ?? 0) || 0;
-        const bScore = Number.parseFloat(b?.charSimilarity ?? b?.score ?? 0) || 0;
-        return bScore - aScore;
-      });
       console.info(`[LicenseMatch][${traceId}] sending showResults`, {
         matches: matches.length,
         top: matches[0]?.license
@@ -1780,7 +1087,7 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
       // ranked matches without waiting for all diffs to be generated.
       await sendMessageToTab(tabId, {
         action: 'showResults',
-        matches
+        matches: matches.map(({ _licenseText, ...match }) => match)
       });
 
       // Generate and stream display diffs one at a time
@@ -1830,8 +1137,7 @@ async function processLicenseCheck(tabId, selectedText, scanFilter = FILTER_OPTI
   } finally {
     const durationMs = (performance.now() - startedAt).toFixed(1);
     console.info(`[LicenseMatch][${traceId}] processLicenseCheck end`, { tabId, durationMs });
-    // A cancelled scan may unwind after a replacement scan has registered.
-    if (activeScans.get(tabId) === controller) activeScans.delete(tabId);
+    endScan(tabId, controller);
   }
 }
 
@@ -1848,6 +1154,12 @@ ext.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
       return true;
     }
+    return false;
+  }
+  if (message?.action === 'warmUp') {
+    // Sent when the popup opens, so the index is ready by the time a scan starts.
+    isDatabaseInitialized().then((ready) => ready && getSearchIndex()).catch(() => {});
+    sendResponse({ ok: true });
     return false;
   }
   if (message?.action === 'openExternal' && typeof message.url === 'string') {
@@ -2333,6 +1645,7 @@ async function resetDatabase() {
     } finally {
       dbInstance = null;
       dbOpenPromise = null;
+      searchIndexPromise = null;
     }
 
     // Delete the database
@@ -2420,15 +1733,6 @@ ext.action.onClicked.addListener(async (tab) => {
   const traceId = nextScanTrace('action');
   console.info(`[LicenseMatch][${traceId}] action icon clicked`, { tabId: tab?.id, filter: currentScanFilter });
   await handleActionClick(tab, currentScanFilter, traceId);
-});
-
-// A closed or navigated tab has no panel left to receive results.
-ext.tabs.onRemoved.addListener((tabId) => {
-  cancelScanForTab(tabId, 'tab closed');
-});
-
-ext.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'loading') cancelScanForTab(tabId, 'tab navigated');
 });
 
 async function initiateScanForActiveTab(filterChoice, traceId = nextScanTrace('start')) {
@@ -2663,9 +1967,8 @@ function generateStableDisplayDiff(licenseText, selectionText, maxMs = 5000) {
     // token, so it is both fast and aligned to word boundaries the way online
     // diff tools behave. Line/char modes remain as fallbacks.
     const isLongText = (paraA.length > 15000 || paraB.length > 15000);
-    const timeouts = isLongText
-      ? [1, 3, 0]
-      : [Math.max(originalTimeout || 0, 1), 4, 0];
+    // Seconds. Never 0: that means no limit, which would block every tab's scan.
+    const timeouts = [1, 3];
     const attempts = [
       { a: paraA, b: paraB, mode: 'words' },
       { a: displayA, b: displayB, mode: 'words' },
@@ -2689,14 +1992,19 @@ function generateStableDisplayDiff(licenseText, selectionText, maxMs = 5000) {
 
       let best = null;
       let bestScore = -Infinity;
+      let finished = false;
 
       for (const timeout of timeouts) {
+        // A diff that finished in time is already optimal; retrying repeats it.
+        if (finished) break;
         // For long-text char-level, cap timeout at 3s to prevent runaway diff
         const effectiveTimeout = (isLongText && mode === 'chars')
-          ? Math.min(timeout || 3, 3)
+          ? Math.min(timeout, 3)
           : timeout;
         try {
+          const attemptStart = performance.now();
           const diff = runDisplayDiff(a, b, effectiveTimeout, mode);
+          finished = (performance.now() - attemptStart) < effectiveTimeout * 1000;
           const degenerate = isDegenerate(diff, a.length, b.length);
           const hasEq = hasEqual(diff);
           if (degenerate || !hasEq) continue;
@@ -2729,7 +2037,7 @@ function generateStableDisplayDiff(licenseText, selectionText, maxMs = 5000) {
 
     // Last resort: simple word-level diff with no quality gates
     try {
-      const lastResort = runDisplayDiff(paraA, paraB, 0, 'words');
+      const lastResort = runDisplayDiff(paraA, paraB, 3, 'words');
       if (hasEqual(lastResort)) {
         console.info('[LicenseMatch][DisplayDiff] Using last-resort word diff');
         return lastResort;

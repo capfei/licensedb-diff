@@ -571,7 +571,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       const more = createEl('div');
       more.className = 'ldiff-metric-more';
       more.id = 'license-diff-metric-details';
-      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches: 40% containment, 35% cosine, 25% token edit distance');
+      addChip(more, 'Score', prettyPercent(match.charSimilarity), '', 'Ranking score used to order matches. Whole texts: 40% containment, 35% cosine, 25% token edit distance. Excerpts and licenses inside longer text: share of matching phrases, up to 90%. Template matches score 100%.');
       addChip(more, 'Containment', prettyPercent(metrics.containment), '', 'How much of the shorter text\u2019s vocabulary appears in the longer one. High containment with low word overlap usually means the license is embedded in a much larger document.');
       addChip(more, 'Cosine', prettyPercent(metrics.cosine), '', 'Similarity of the two texts\u2019 weighted word frequencies, ignoring word order');
       addChip(more, 'Token Lev.', prettyPercent(metrics.tokenLevenshtein), '', 'How few word-level edits are needed to turn one text into the other');
@@ -1067,12 +1067,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
 
     `;
     if (!existingStyle) (document.head || document.documentElement).appendChild(style);
-
-    try {
-      ext.runtime.sendMessage({ action: 'contentScriptReady' });
-    } catch (err) {
-      console.warn('Error notifying background script:', err);
-    }
 
     __LD_STATE__.initialized = true;
   } catch (err) {

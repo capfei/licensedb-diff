@@ -30,6 +30,7 @@ function storageSet(obj) {
 }
 
 async function init() {
+  ext.runtime.sendMessage({ action: 'warmUp' })?.catch?.(() => {});
   const { scanFilter, includeDeprecated, scanSource, theme } = await storageGet({
     scanFilter: FILTER_DEFAULT,
     includeDeprecated: DEPRECATED_DEFAULT,
