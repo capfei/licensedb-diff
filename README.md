@@ -37,6 +37,8 @@ The diff view has a toolbar for working through the differences:
 - "Copy diff" copies the diff as plain text, with `[-removed-]` and `{+added+}` markers.
 - "Copy reference" copies the full reference license text.
 
+Keyboard focus moves into the panel when it opens. There, N and P go to the next and previous change, and Escape closes the panel.
+
 When using both sources, the results will be sorted by highest to lowest match score or you can select "Group by source"  in the "Results grouping" dropdown to group results by SPDX and ScanCode.
 
 This has only been tested on web pages and may not work correctly for documents being viewed in a browser.

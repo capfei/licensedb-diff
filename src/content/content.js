@@ -80,6 +80,9 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
 
     const uiContainer = createEl('div');
     uiContainer.id = 'license-diff-ui';
+    uiContainer.setAttribute('role', 'dialog');
+    uiContainer.setAttribute('aria-label', 'License comparison');
+    uiContainer.setAttribute('tabindex', '-1');
 
     const getMountNode = () => document.body || document.documentElement;
     const ensureMounted = () => {
@@ -146,14 +149,23 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       addClass(uiContainer, theme === 'dark' ? 'ld-theme-dark' : 'ld-theme-light');
     }
 
-    function saveTheme(theme) {
-      try { ext.storage?.sync?.set({ theme }); } catch { /* ignore */ }
+    // Opening moves keyboard focus into the panel; closing puts it back.
+    let focusBeforePanel = null;
+    function focusPanel() {
+      if (uiContainer.contains(document.activeElement)) return;
+      focusBeforePanel = document.activeElement;
+      try { uiContainer.focus({ preventScroll: true }); } catch { /* ignore */ }
     }
 
     // Closing the panel abandons the scan, so tell the background to stop work
     // for this tab; otherwise the next scan is blocked until the old one ends.
     function closePanel() {
+      const hadFocus = uiContainer.contains(document.activeElement);
       setDisplay(uiContainer, 'none');
+      if (hadFocus) {
+        try { focusBeforePanel?.focus?.({ preventScroll: true }); } catch { /* ignore */ }
+      }
+      focusBeforePanel = null;
       try { ext.runtime.sendMessage({ action: 'cancelScan' }); } catch { /* ignore */ }
     }
 
@@ -752,9 +764,14 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       if ((uiContainer.style?.display || '') !== 'flex') return;
       if (!uiContainer.contains?.(document.activeElement)) return;
       if (e.key === 'Escape') {
-        closePanel();
+        // Safari does not focus a clicked button, so the list's own handler may
+        // not see this key.
+        if (isPickerOpen()) closePicker(true);
+        else closePanel();
         return;
       }
+      // Leave browser shortcuts such as Ctrl+P, and typing in a dropdown, alone.
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target === groupingSelect) return;
       if (!changeAnchors.length) return;
       if (e.key === 'n' || e.key === 'N') { e.preventDefault(); gotoChange(1); }
       else if (e.key === 'p' || e.key === 'P') { e.preventDefault(); gotoChange(-1); }
@@ -789,34 +806,10 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       return notification;
     }
 
-    const themeRow = createEl('div');
-    themeRow.id = 'license-diff-theme';
-    const themeLabel = createEl('label');
-    themeLabel.textContent = 'Theme';
-    themeLabel.setAttribute('for', 'license-diff-theme-select');
-    const themeSelect = createEl('select');
-    themeSelect.id = 'license-diff-theme-select';
-    themeSelect.innerHTML = `
-      <option value="light">Light</option>
-      <option value="dark">Dark</option>
-    `;
-    themeRow.appendChild(themeLabel);
-    themeRow.appendChild(themeSelect);
-    toolbar.insertBefore(themeRow, toolbar.firstChild);
-
-    getUserTheme().then(theme => {
-      applyThemeClass(theme);
-      themeSelect.value = theme;
-    });
+    getUserTheme().then(applyThemeClass);
     getResultGroupingMode().then(mode => {
       resultGroupingMode = mode;
       groupingSelect.value = mode;
-    });
-
-    themeSelect.addEventListener('change', () => {
-      const theme = themeSelect.value === 'dark' ? 'dark' : 'light';
-      applyThemeClass(theme);
-      saveTheme(theme);
     });
 
     groupingSelect.addEventListener('change', () => {
@@ -834,7 +827,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
           if (changes.theme) {
             const theme = changes.theme.newValue === 'dark' ? 'dark' : 'light';
             applyThemeClass(theme);
-            themeSelect.value = theme;
           }
           if (changes.resultGrouping) {
             resultGroupingMode = changes.resultGrouping.newValue === 'bySource' ? 'bySource' : 'overall';
@@ -860,7 +852,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
         if (message.action === 'showUI') {
           getUserTheme().then(applyThemeClass);
           setDisplay(uiContainer, 'flex');
-          updateDiffSizing();
+          focusPanel();
           sendResponse({ success: true });
         } else if (message.action === 'clearResults') {
           closePicker();
@@ -971,7 +963,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
             renderMetaPanel(sel);
 
             refreshDiffTools();
-            updateDiffSizing();
             setupCopyButtons();
           };
 
@@ -990,7 +981,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
             setDisplay(status, 'none');
             setDisplay(progressBar, 'none');
           }
-          updateDiffSizing();
           sendResponse({ success: true });
         } else if (message.action === 'updateMatchDiff') {
           const match = matches.find(m => m.matchKey === message.matchKey);
@@ -1003,7 +993,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
                 : '<div class="ldiff-pending">Generating diff\u2026</div>');
               renderMetaPanel(match);
               refreshDiffTools();
-              updateDiffSizing();
             }
             // Hide status and progress bar when all diffs have arrived
             if (matches.every(m => m.diff !== null)) {
@@ -1065,26 +1054,6 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
         });
       });
     }
-
-    const updateDiffSizing = () => {
-      try {
-        ensureMounted();
-
-        setStyleProp(diffContainer, 'height', 'auto');
-        setStyleProp(diffContainer, 'overflow', 'auto');
-
-        const rect = diffContainer.getBoundingClientRect?.();
-        const top = rect?.top ?? 0;
-        const padding = 16;
-        const available = Math.max(160, Math.floor(window.innerHeight - top - padding));
-
-        setStyleProp(diffContainer, 'max-height', `${available}px`);
-      } catch {
-        /* ignore */
-      }
-    };
-
-    window.addEventListener('resize', updateDiffSizing, { passive: true });
 
     const styleId = 'license-diff-inline-style';
     const existingStyle = document.getElementById?.(styleId);
