@@ -22,6 +22,20 @@
   transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
 }
 
+/* Select all on the page must skip the panel. Its text becomes selectable only
+   while the mouse is being used in it; content.js toggles the class. */
+#license-diff-ui,
+#license-diff-ui * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+
+#license-diff-ui.ld-selectable,
+#license-diff-ui.ld-selectable * {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
 /* Replace old header rules with a simple toolbar row above the status */
 #license-diff-toolbar {
   display: flex;

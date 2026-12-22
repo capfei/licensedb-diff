@@ -92,6 +92,26 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       return true;
     };
 
+    // Panel text can be selected with the mouse, but select all covers the page
+    // only, so the panel never ends up in the text that is compared.
+    document.addEventListener('pointerdown', (e) => {
+      if (!uiContainer.contains(e.target)) {
+        removeClass(uiContainer, 'ld-selectable');
+        return;
+      }
+      // Using a control keeps whatever is selected on the page.
+      if (e.target.closest?.('button, select, label, a, [role="option"]')) return;
+      // A page selection still in place would spread over the panel's text.
+      const sel = window.getSelection();
+      if (sel?.rangeCount && !(uiContainer.contains(sel.anchorNode) && uiContainer.contains(sel.focusNode))) {
+        sel.removeAllRanges();
+      }
+      addClass(uiContainer, 'ld-selectable');
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') removeClass(uiContainer, 'ld-selectable');
+    }, true);
+
     const toolbar = createEl('div');
     toolbar.id = 'license-diff-toolbar';
     uiContainer.appendChild(toolbar);
@@ -382,7 +402,12 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
         matches.forEach(appendRow);
       }
 
-      setDisplay(groupingRow, (matches.length && uniqueSources.size > 1) ? 'flex' : 'none');
+      // Stays visible when every result is from one source, so it does not seem
+      // to come and go between pages.
+      setDisplay(groupingRow, matches.length ? 'flex' : 'none');
+      groupingSelect.title = uniqueSources.size === 1
+        ? `All of these results are from ${getSourceLabel([...uniqueSources][0])}`
+        : '';
       renderPickerButton();
       syncActiveOption();
     }

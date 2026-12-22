@@ -1771,6 +1771,11 @@ async function handleActionClick(tab, filterChoice, traceId = nextScanTrace('han
       func: () => {
         try {
           const sel = window.getSelection();
+          // Leave the results panel out of a selection that started on the page.
+          const panel = document.getElementById('license-diff-ui');
+          if (panel && !(panel.contains(sel?.anchorNode) && panel.contains(sel?.focusNode))) {
+            panel.classList.remove('ld-selectable');
+          }
           if (sel && sel.toString().trim()) {
             return {
               text: sel.toString(),
