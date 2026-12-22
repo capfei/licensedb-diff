@@ -1,188 +1,1263 @@
-/* Keep the page's own styles out of the panel: start from browser defaults, then
-   apply the rules below. Every rule here needs an id in its selector to outrank
-   this reset. The shapes inside icons keep their attributes. */
-#license-diff-ui {
-  all: initial;
-  direction: ltr;
+/* Pages must not be able to restyle this panel, even with their own !important
+   rules. Every declaration here is !important and sits in a cascade layer: an
+   !important rule in a layer beats any unlayered one, whatever its selector.
+   For !important rules the EARLIEST layer wins, so overrides beat base, and base
+   beats reset. When adding a rule, put it in base and mark it !important. */
+@layer license-diff-overrides, license-diff-base, license-diff-reset;
+
+/* Start from browser defaults. The shapes inside icons keep their attributes. */
+@layer license-diff-reset {
+  #license-diff-ui {
+    all: initial !important;
+    direction: ltr !important;
+    unicode-bidi: normal !important;
+  }
+
+  #license-diff-ui :where(:not(svg *, #license-diff-progress, .license-diff-notification)),
+  #license-diff-ui *::before,
+  #license-diff-ui *::after {
+    all: revert !important;
+    /* "all" leaves these two out */
+    direction: revert !important;
+    unicode-bidi: revert !important;
+  }
+
+  #license-diff-ui svg * {
+    display: inline !important;
+    opacity: 1 !important;
+    fill: inherit !important;
+    stroke: inherit !important;
+    stroke-width: inherit !important;
+    transform: none !important;
+    filter: none !important;
+  }
 }
 
-#license-diff-ui :where(:not(svg *)),
-#license-diff-ui *::before,
-#license-diff-ui *::after {
+/* !important would also freeze these two, which are animated */
+#license-diff-ui #license-diff-progress,
+#license-diff-ui .license-diff-notification {
   all: revert;
 }
 
-#license-diff-ui .copy-spdx-button svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+@layer license-diff-base {
+  #license-diff-ui .copy-spdx-button svg {
+    width: 12px !important;
+    height: 12px !important;
+    fill: none !important;
+    stroke: currentColor !important;
+    stroke-width: 2 !important;
+    stroke-linecap: round !important;
+    stroke-linejoin: round !important;
+  }
+
+  #license-diff-ui {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace !important;
+    background-color: #fff !important;
+    top: 20px !important;
+    right: 20px !important;
+    box-sizing: border-box !important;
+    /* ~80 monospace characters per line, the comfortable measure for license text */
+    width: min(702px, calc(100vw - 40px)) !important;
+    height: auto !important;
+    max-height: calc(100vh - 40px) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.15), 0 2px 10px rgba(0, 0, 0, 0.08) !important;
+    padding: 20px !important;
+    z-index: 2147483647 !important;  /* max */
+    overflow: hidden auto !important;
+    flex-direction: column !important;
+    display: none !important;  /* Hidden by default */
+    transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1) !important;
+  }
+
+  /* Only the diff gives up height; everything above it keeps its size */
+  #license-diff-ui > * {
+    flex-shrink: 0 !important;
+  }
+
+  /* Replace old header rules with a simple toolbar row above the status */
+  #license-diff-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    flex-wrap: wrap !important;
+    gap: 8px 16px !important;
+    margin-bottom: 12px !important;
+  }
+
+  /* Close button inside toolbar (no absolute positioning) */
+  #license-diff-ui .license-diff-close {
+    margin-left: auto !important;
+    background: none !important;
+    border: none !important;
+    font-size: 22px !important;
+    cursor: pointer !important;
+    transition: all 0.2s ease !important;
+    width: 32px !important;
+    height: 32px !important;
+    min-width: 32px !important;
+    min-height: 32px !important;
+    max-width: 32px !important;
+    max-height: 32px !important;
+    border-radius: 50% !important;
+    box-sizing: border-box !important;
+    padding: 0 !important;
+    line-height: 1 !important;
+    flex: 0 0 auto !important;
+  }
+
+  #license-diff-ui .license-diff-close:hover {
+    background-color: rgba(0, 0, 0, 0.08) !important;
+    opacity: 1 !important;
+    transform: scale(1.05) !important;
+  }
+
+  #license-diff-result-grouping {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin: 0 !important;
+  }
+
+  #license-diff-result-grouping label {
+    font-size: 12px !important;
+    color: #5f6771 !important;
+  }
+
+  #license-diff-result-grouping select {
+    padding: 4px 24px 4px 8px !important;
+    width: auto !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    font-size: 12px !important;
+    height: 28px !important;
+    box-sizing: border-box !important;
+    appearance: none !important;
+  }
+
+  /* The arrow is an element, not a background image: pages such as raw GitHub
+     files forbid loading images, including ones written into the stylesheet. */
+  #license-diff-ui .ldiff-select {
+    position: relative !important;
+    display: inline-flex !important;
+  }
+
+  #license-diff-ui .ldiff-select svg {
+    position: absolute !important;
+    right: 8px !important;
+    top: 50% !important;
+    width: 10px !important;
+    height: 6px !important;
+    margin-top: -3px !important;
+    fill: #5f6771 !important;
+    pointer-events: none !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-select svg {
+    fill: #c9d1d9 !important;
+  }
+
+  /* Progress bar container */
+  #license-diff-progress-container {
+    width: 100% !important;
+    height: 6px !important;
+    background-color: rgba(0, 0, 0, 0.05) !important;
+    border-radius: 8px !important;
+    overflow: hidden !important;
+    margin-bottom: 12px !important;
+  }
+
+  #license-diff-progress {
+    width: 0% !important;
+    height: 100% !important;  /* Set to 100% to fill container vertically */
+    background-color: #4CAF50 !important;
+    border-radius: 8px !important;
+    transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1) !important;
+  }
+
+  /* Create a separate class for the animated state */
+  #license-diff-progress.animating {
+    background-image: linear-gradient(45deg, rgba(255, 255, 255, 0.15) 25%, transparent 25%,
+        transparent 50%, rgba(255, 255, 255, 0.15) 50%,
+        rgba(255, 255, 255, 0.15) 75%, transparent 75%, transparent) !important;
+    background-size: 20px 20px !important;
+    animation: license-diff-progress-bar-stripes 2s linear infinite !important;
+  }
+
+  #license-diff-picker {
+    position: relative !important;
+    width: 100% !important;
+    margin-bottom: 12px !important;
+  }
+
+  #license-diff-ui #license-diff-picker-button {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    text-align: left !important;
+    font: inherit !important;
+    padding: 7px 12px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    background-color: #ffffff !important;
+    color: #333 !important;
+    cursor: pointer !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04) !important;
+  }
+
+  #license-diff-ui #license-diff-picker-button:hover {
+    border-color: rgba(0, 0, 0, 0.3) !important;
+  }
+
+  #license-diff-ui #license-diff-picker-button[aria-expanded="true"] {
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15) !important;
+  }
+
+  #license-diff-ui #license-diff-picker .ldiff-opt-current {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+  }
+
+  #license-diff-ui .ldiff-picker-caret {
+    flex: 0 0 auto !important;
+    align-self: flex-start !important;
+    margin-top: 8px !important;
+    width: 0 !important;
+    height: 0 !important;
+    border-left: 5px solid transparent !important;
+    border-right: 5px solid transparent !important;
+    border-top: 6px solid currentColor !important;
+    opacity: 0.55 !important;
+  }
+
+  #license-diff-picker-list {
+    position: absolute !important;
+    top: calc(100% + 4px) !important;
+    left: 0 !important;
+    right: 0 !important;
+    z-index: 10 !important;
+    margin: 0 !important;
+    padding: 4px !important;
+    list-style: none !important;
+    max-height: min(320px, 50vh) !important;
+    overflow-y: auto !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    background-color: #ffffff !important;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18) !important;
+  }
+
+  #license-diff-ui .ldiff-opt-group {
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.08em !important;
+    text-transform: uppercase !important;
+    color: #5f6771 !important;
+    padding: 8px 10px 4px !important;
+  }
+
+  #license-diff-ui .ldiff-opt {
+    display: block !important;
+    padding: 7px 10px !important;
+    border-radius: 6px !important;
+    cursor: pointer !important;
+  }
+
+  #license-diff-ui .ldiff-opt-main {
+    display: flex !important;
+    align-items: baseline !important;
+    justify-content: space-between !important;
+    gap: 12px !important;
+  }
+
+  #license-diff-ui .ldiff-opt-id {
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    line-height: 1.4 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  #license-diff-ui .ldiff-opt-pct {
+    flex: 0 0 auto !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  #license-diff-ui .ldiff-opt-sub {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    letter-spacing: 0.04em !important;
+    text-transform: uppercase !important;
+    color: #5f6771 !important;
+  }
+
+  #license-diff-ui .ldiff-opt-flag {
+    padding: 0 5px !important;
+    border-radius: 999px !important;
+    font-weight: 700 !important;
+    background-color: rgba(245, 158, 11, 0.22) !important;
+    color: #7c3d06 !important;
+  }
+
+  #license-diff-picker-list .ldiff-opt.is-active {
+    background-color: rgba(37, 99, 235, 0.1) !important;
+  }
+
+  #license-diff-picker-list .ldiff-opt.is-selected {
+    background-color: rgba(37, 99, 235, 0.16) !important;
+  }
+
+  #license-diff-picker-list .ldiff-opt.is-selected .ldiff-opt-id {
+    font-weight: 700 !important;
+  }
+
+  #license-diff-picker-list::-webkit-scrollbar {
+    width: 8px !important;
+  }
+
+  #license-diff-picker-list::-webkit-scrollbar-thumb {
+    background-color: rgba(0, 0, 0, 0.2) !important;
+    border-radius: 20px !important;
+  }
+
+  #license-diff-status {
+    font-size: 14px !important;
+    margin-bottom: 12px !important;
+    color: #666 !important;
+    font-weight: 500 !important;
+  }
+
+  #license-diff-url {
+    margin-bottom: 12px !important;
+    padding: 0 !important;
+    font-size: 13px !important;
+    line-height: 1.5 !important;
+  }
+
+  #license-diff-url a {
+    color: #2d682d !important;
+    text-decoration: none !important;
+    font-weight: 500 !important;
+    transition: all 0.2s ease !important;
+    border-bottom: 1px dotted transparent !important;
+  }
+
+  #license-diff-url a:hover {
+    color: #1a3d1a !important;
+    border-bottom: 1px dotted #1a3d1a !important;
+  }
+
+  #license-diff-display {
+    margin-top: 0 !important;
+    overflow: auto !important;
+    padding: 16px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+    background-color: rgba(0, 0, 0, 0.02) !important;
+    flex: 0 1 auto !important;
+    min-height: 0 !important;
+    position: relative !important;
+    box-sizing: border-box !important;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05) !important;
+    white-space: normal !important;
+    word-break: normal !important;
+    overflow-wrap: normal !important;
+  }
+
+  #license-diff-display .ldiff-output {
+    white-space: pre-wrap !important;
+    tab-size: 4 !important;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace !important;
+    margin: 0 !important;
+    word-break: normal !important;
+    overflow-wrap: break-word !important;
+  }
+
+  #license-diff-display .ldiff-pending {
+    padding: 12px !important;
+    color: #6b7280 !important;
+    font-style: italic !important;
+    text-align: center !important;
+  }
+
+  /* Custom scrollbar for the diff display */
+  #license-diff-display::-webkit-scrollbar {
+    width: 8px !important;
+    height: 8px !important;
+  }
+
+  #license-diff-display::-webkit-scrollbar-track {
+    background: transparent !important;
+  }
+
+  #license-diff-display::-webkit-scrollbar-thumb {
+    background-color: rgba(0, 0, 0, 0.2) !important;
+    border-radius: 20px !important;
+  }
+
+  #license-diff-display::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(0, 0, 0, 0.3) !important;
+  }
+
+  /* Notification container - move to the top of the viewport */
+  #license-diff-notifications {
+    margin-bottom: 16px !important;
+    overflow: visible !important;
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 10 !important;
+  }
+
+  /* Individual notification - improved visibility */
+  #license-diff-ui .license-diff-notification {
+    box-sizing: border-box !important;
+    border-radius: 8px !important;
+    font-size: 14px !important;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;  /* Stronger shadow for better visibility */
+    animation: license-diff-slideIn 0.3s ease-out !important;
+    transition: all 0.2s ease !important;
+    line-height: 1.5 !important;
+  }
+
+  /* Styling for diff results */
+  #license-diff-display ins {
+    background-color: #e8f5e9 !important;
+    text-decoration: underline !important;
+    text-decoration-style: solid !important;
+    text-underline-offset: 2px !important;
+    padding: 0 3px !important;
+    border-radius: 3px !important;
+    margin: 0 1px !important;
+    box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.2) !important;
+    transition: background-color 0.2s ease !important;
+  }
+
+  #license-diff-display del {
+    background-color: #ffebee !important;
+    text-decoration: line-through !important;
+    padding: 0 3px !important;
+    border-radius: 3px !important;
+    margin: 0 1px !important;
+    box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.2) !important;
+    transition: background-color 0.2s ease !important;
+  }
+
+  #license-diff-display .ldiff-output span {
+    padding: 0 1px !important;
+  }
+
+  /* Read out by screen readers, which often skip ins and del. Generated text stays
+     out of copied and selected text. */
+  #license-diff-display ins::before,
+  #license-diff-display ins::after,
+  #license-diff-display del::before,
+  #license-diff-display del::after {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden !important;
+    clip-path: inset(50%) !important;
+    white-space: nowrap !important;
+  }
+
+  #license-diff-display ins::before {
+    content: " [only in selection:] " !important;
+  }
+
+  #license-diff-display del::before {
+    content: " [only in reference:] " !important;
+  }
+
+  #license-diff-display ins::after,
+  #license-diff-display del::after {
+    content: " [end] " !important;
+  }
+
+  /* SPDX ID and copy button styling */
+  #license-diff-ui .spdx-container {
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-left: 4px !important;
+    position: relative !important;
+  }
+
+  #license-diff-ui .spdx-id {
+    font-weight: 500 !important;
+    font-size: 12px !important;
+    color: #5f6771 !important;
+  }
+
+  #license-diff-ui .copy-spdx-button {
+    background: none !important;
+    border: none !important;
+    cursor: pointer !important;
+    padding: 3px !important;
+    margin-left: 4px !important;
+    border-radius: 4px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    opacity: 0.85 !important;
+    transition: all 0.2s ease !important;
+    vertical-align: middle !important;
+    position: static !important;
+  }
+
+  #license-diff-ui .copy-spdx-button:hover {
+    opacity: 1 !important;
+    background-color: rgba(0, 0, 0, 0.08) !important;
+  }
+
+  #license-diff-ui .source-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-left: 8px !important;
+    padding: 1px 7px !important;
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.2px !important;
+    vertical-align: middle !important;
+  }
+
+  #license-diff-ui .source-badge.source-licensedb {
+    background-color: rgba(76, 175, 80, 0.16) !important;
+    color: #2d682d !important;
+    border: 1px solid rgba(76, 175, 80, 0.35) !important;
+  }
+
+  #license-diff-ui .source-badge.source-spdx {
+    background-color: rgba(33, 150, 243, 0.15) !important;
+    color: #1565c0 !important;
+    border: 1px solid rgba(33, 150, 243, 0.35) !important;
+  }
+
+  #license-diff-ui .deprecated-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-left: 8px !important;
+    padding: 1px 7px !important;
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.2px !important;
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    color: #92400e !important;
+    border: 1px solid rgba(245, 158, 11, 0.35) !important;
+  }
+
+  /* ===== Match metrics panel ===== */
+  #license-diff-meta {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 14px !important;
+    margin-bottom: 12px !important;
+    padding: 7px 12px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(0, 0, 0, 0.1) !important;
+    background-color: rgba(0, 0, 0, 0.02) !important;
+  }
+
+  #license-diff-ui .ldiff-metric {
+    display: inline-flex !important;
+    align-items: baseline !important;
+    gap: 5px !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+    white-space: nowrap !important;
+  }
+
+  #license-diff-ui .ldiff-metric-key {
+    color: #5f6771 !important;
+    letter-spacing: 0.2px !important;
+  }
+
+  #license-diff-ui .ldiff-metric-val {
+    font-weight: 700 !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  #license-diff-ui .ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
+    color: #1b7a2f !important;
+  }
+
+  #license-diff-ui .ldiff-metric.ldiff-metric-flag {
+    order: 1 !important;
+    padding: 2px 9px !important;
+    border-radius: 999px !important;
+    background-color: rgba(33, 150, 243, 0.14) !important;
+    border: 1px solid rgba(33, 150, 243, 0.3) !important;
+    font-weight: 700 !important;
+  }
+
+  #license-diff-ui .ldiff-metric-toggle {
+    order: 2 !important;
+    margin: 0 !important;
+    padding: 1px 8px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    background-color: transparent !important;
+    color: #5f6771 !important;
+    font-family: inherit !important;
+    font-size: 12px !important;
+    line-height: 1.6 !important;
+    cursor: pointer !important;
+  }
+
+  #license-diff-ui .ldiff-metric-toggle:hover {
+    background-color: rgba(0, 0, 0, 0.05) !important;
+  }
+
+  #license-diff-ui .ldiff-metric-toggle[aria-expanded="true"] {
+    background-color: rgba(0, 0, 0, 0.06) !important;
+    border-color: rgba(0, 0, 0, 0.3) !important;
+    font-weight: 700 !important;
+  }
+
+  /* Full-width row so expanding never reflows the headline metrics. */
+  #license-diff-meta .ldiff-metric-more {
+    order: 3 !important;
+    flex-basis: 100% !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 4px 14px !important;
+    margin-top: 6px !important;
+    padding-top: 6px !important;
+    border-top: 1px solid rgba(0, 0, 0, 0.08) !important;
+  }
+
+  /* ===== Diff toolbar ===== */
+  #license-diff-diff-toolbar {
+    display: flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    margin-bottom: 8px !important;
+    flex-wrap: wrap !important;
+  }
+
+  #license-diff-ui .ldiff-tool-spacer {
+    flex: 1 1 auto !important;
+  }
+
+  #license-diff-ui .ldiff-nav {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 4px !important;
+  }
+
+  #license-diff-ui .ldiff-nav-counter {
+    font-size: 12px !important;
+    color: #5f6771 !important;
+    min-width: 84px !important;
+    text-align: center !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  #license-diff-ui .ldiff-tool-btn {
+    font: inherit !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    padding: 6px 10px !important;
+    border-radius: 8px !important;
+    border: 1px solid rgba(0, 0, 0, 0.15) !important;
+    background-color: #fff !important;
+    color: inherit !important;
+    cursor: pointer !important;
+    transition: background-color 0.15s ease, border-color 0.15s ease !important;
+  }
+
+  #license-diff-ui .ldiff-tool-btn:hover:not(:disabled) {
+    background-color: rgba(0, 0, 0, 0.06) !important;
+  }
+
+  #license-diff-ui .ldiff-tool-btn:disabled {
+    opacity: 0.45 !important;
+    cursor: default !important;
+  }
+
+  #license-diff-ui .ldiff-tool-btn:focus-visible,
+  #license-diff-ui select:focus-visible,
+  #license-diff-ui #license-diff-picker-button:focus-visible,
+  #license-diff-ui .copy-spdx-button:focus-visible,
+  #license-diff-ui .ldiff-metric-toggle:focus-visible,
+  #license-diff-ui #license-diff-url a:focus-visible,
+  #license-diff-ui .license-diff-close:focus-visible,
+  #license-diff-display .ldiff-output:focus-visible {
+    outline: 2px solid #2563eb !important;
+    outline-offset: 2px !important;
+  }
+
+  #license-diff-ui .ldiff-tool-toggle[aria-pressed="true"] {
+    background-color: rgba(37, 99, 235, 0.14) !important;
+    border-color: rgba(37, 99, 235, 0.4) !important;
+    font-weight: 700 !important;
+  }
+
+  /* ===== Diff summary ===== */
+  #license-diff-display .ldiff-summary {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    padding-bottom: 10px !important;
+    margin-bottom: 10px !important;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+  }
+
+  #license-diff-display .ldiff-chip {
+    display: inline-flex !important;
+    align-items: center !important;
+    padding: 3px 9px !important;
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    line-height: 1.6 !important;
+    white-space: nowrap !important;
+    border: 1px solid rgba(0, 0, 0, 0.12) !important;
+    background-color: rgba(0, 0, 0, 0.03) !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  #license-diff-display .ldiff-chip-ins {
+    background-color: rgba(76, 175, 80, 0.16) !important;
+    border-color: rgba(76, 175, 80, 0.35) !important;
+  }
+
+  #license-diff-display .ldiff-chip-del {
+    background-color: rgba(244, 67, 54, 0.14) !important;
+    border-color: rgba(244, 67, 54, 0.35) !important;
+  }
+
+  /* ===== Change highlighting and context folding ===== */
+  #license-diff-display .ldiff-change.ldiff-current {
+    outline: 2px solid #2563eb !important;
+    outline-offset: 1px !important;
+    border-radius: 3px !important;
+  }
+
+  #license-diff-display .ldiff-ctx-fold {
+    display: none !important;
+    opacity: 0.6 !important;
+    font-style: italic !important;
+  }
+
+  #license-diff-display .ldiff-output.ldiff-folded .ldiff-ctx-fold {
+    display: inline !important;
+  }
+
+  #license-diff-display .ldiff-output.ldiff-folded .ldiff-ctx-mid {
+    display: none !important;
+  }
+
+  /* ===== Raw-text fallback ===== */
+  #license-diff-display .ldiff-error {
+    padding: 10px 12px !important;
+    margin-bottom: 10px !important;
+    border-radius: 8px !important;
+    font-size: 12px !important;
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    border: 1px solid rgba(245, 158, 11, 0.35) !important;
+  }
+
+  #license-diff-display .ldiff-preview pre {
+    white-space: pre-wrap !important;
+    overflow-wrap: break-word !important;
+    font-family: inherit !important;
+    font-size: 12px !important;
+    margin: 6px 0 14px !important;
+  }
+
+  /* ===== Small windows, including zoomed-in ones ===== */
+  @media (max-width: 740px) {
+    #license-diff-ui {
+      top: 8px !important;
+      right: 8px !important;
+      width: calc(100vw - 16px) !important;
+      max-height: calc(100vh - 16px) !important;
+      padding: 12px !important;
+    }
+
+    #license-diff-toolbar {
+      flex-wrap: nowrap !important;
+    }
+
+    #license-diff-result-grouping {
+      min-width: 0 !important;
+    }
+  }
+
+  /* Too short to fit everything: the whole panel scrolls, and the diff can still
+     fill the window below the close button. */
+  @media (max-height: 640px) {
+    #license-diff-ui {
+      top: 8px !important;
+      max-height: calc(100vh - 16px) !important;
+    }
+
+    #license-diff-toolbar {
+      position: sticky !important;
+      top: 0 !important;
+      z-index: 11 !important;
+      background-color: inherit !important;
+    }
+
+    #license-diff-display {
+      flex-shrink: 0 !important;
+      max-height: max(160px, calc(100vh - 160px)) !important;
+    }
+  }
 }
 
-#license-diff-ui {
-  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
-  position: fixed !important;
-  background-color: #fff;
-  top: 20px;
-  right: 20px;
-  box-sizing: border-box;
-  /* ~80 monospace characters per line, the comfortable measure for license text */
-  width: min(702px, calc(100vw - 40px));
-  height: auto;
-  max-height: calc(100vh - 40px);
-  border-radius: 12px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.15), 0 2px 10px rgba(0, 0, 0, 0.08);
-  padding: 20px;
-  z-index: 2147483647; /* max */
-  overflow: hidden auto;
-  flex-direction: column;
-  display: none;  /* Hidden by default */
+/* Theme colors and other rules that win over the base ones */
+@layer license-diff-overrides {
+  #license-diff-ui {
+    position: fixed !important;
+  }
 
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
-}
+  /* The panel takes focus when it opens; only its controls need a visible ring */
+  #license-diff-ui:focus {
+    outline: none !important;
+  }
 
-/* The panel takes focus when it opens; only its controls need a visible ring */
-#license-diff-ui:focus {
-  outline: none !important;
-}
+  /* Select all on the page must skip the panel. Its text becomes selectable only
+     while the mouse is being used in it; content.js toggles the class. */
+  #license-diff-ui,
+  #license-diff-ui * {
+    -webkit-user-select: none !important;
+    user-select: none !important;
+  }
 
-/* Only the diff gives up height; everything above it keeps its size */
-#license-diff-ui > * {
-  flex-shrink: 0;
-}
+  #license-diff-ui.ld-selectable,
+  #license-diff-ui.ld-selectable * {
+    -webkit-user-select: text !important;
+    user-select: text !important;
+  }
 
-/* Select all on the page must skip the panel. Its text becomes selectable only
-   while the mouse is being used in it; content.js toggles the class. */
-#license-diff-ui,
-#license-diff-ui * {
-  -webkit-user-select: none !important;
-  user-select: none !important;
-}
+  #license-diff-result-grouping select {
+    min-height: 28px !important;
+    background-color: #ffffff !important;
+    color: #333 !important;
+    background-image: none !important;
+  }
 
-#license-diff-ui.ld-selectable,
-#license-diff-ui.ld-selectable * {
-  -webkit-user-select: text !important;
-  user-select: text !important;
-}
+  /* Disable transition helper class (used during reset to prevent reverse animation) */
+  #license-diff-progress.no-transition {
+    transition: none !important;
+  }
 
-/* Replace old header rules with a simple toolbar row above the status */
-#license-diff-toolbar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-bottom: 12px;
-}
+  #license-diff-ui #license-diff-picker .ldiff-opt-current {
+    background: none !important;
+  }
 
-/* Close button inside toolbar (no absolute positioning) */
-#license-diff-ui .license-diff-close {
-  margin-left: auto;
-  background: none;
-  border: none;
-  font-size: 22px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
-  max-width: 32px;
-  max-height: 32px;
-  border-radius: 50%;
-  box-sizing: border-box;
-  padding: 0;
-  line-height: 1;
-  flex: 0 0 auto;
-}
+  #license-diff-display .ldiff-output {
+    background-color: transparent !important;
+    color: inherit !important;
+    border: none !important;
+    line-height: inherit !important;
+  }
 
-#license-diff-ui .license-diff-close:hover {
-  background-color: rgba(0, 0, 0, 0.08);
-  opacity: 1;
-  transform: scale(1.05);
-}
+  #license-diff-notifications {
+    width: 100% !important;
+  }
 
-#license-diff-result-grouping {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-}
+  #license-diff-ui .license-diff-notification {
+    width: 100% !important;
+    margin: 0 0 8px !important;
+    padding: 10px 14px !important;
+  }
 
-#license-diff-result-grouping label {
-  font-size: 12px;
-  color: #5f6771;
-}
+  /* Light */
+  #license-diff-ui.ld-theme-light {
+    background-color: #ffffff !important;
+    color: #333333 !important;
+    border: 1px solid rgba(0, 0, 0, 0.1) !important;
+  }
 
-#license-diff-result-grouping select {
-  padding: 4px 24px 4px 8px;
-  width: auto;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  font-size: 12px;
-  height: 28px;
-  min-height: 28px !important;
-  box-sizing: border-box;
-  background-color: #ffffff !important;
-  color: #333 !important;
-  appearance: none;
-  background-image: none !important;
-}
+  #license-diff-ui.ld-theme-light button {
+    background-color: #ffffff !important;
+    color: #333333 !important;
+    border: 1px solid #868e96 !important;
+  }
 
-/* The arrow is an element, not a background image: pages such as raw GitHub
-   files forbid loading images, including ones written into the stylesheet. */
-#license-diff-ui .ldiff-select {
-  position: relative;
-  display: inline-flex;
-}
+  #license-diff-ui.ld-theme-light #license-diff-status {
+    color: #333333 !important;
+  }
 
-#license-diff-ui .ldiff-select svg {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  width: 10px;
-  height: 6px;
-  margin-top: -3px;
-  fill: #5f6771;
-  pointer-events: none;
-}
+  #license-diff-ui.ld-theme-light #license-diff-result-grouping select {
+    background-color: #ffffff !important;
+    color: #333333 !important;
+    -webkit-text-fill-color: #333333 !important;
+    border-color: #868e96 !important;
+  }
 
-#license-diff-ui.ld-theme-dark .ldiff-select svg {
-  fill: #c9d1d9;
-}
+  #license-diff-ui.ld-theme-light #license-diff-picker-button {
+    background-color: #ffffff !important;
+    color: #333333 !important;
+    border-color: #868e96 !important;
+  }
 
-/* Progress bar container */
-#license-diff-progress-container {
-  width: 100%;
-  height: 6px;
-  background-color: rgba(0, 0, 0, 0.05);
-  border-radius: 8px;
-  overflow: hidden;
-  margin-bottom: 12px;
-}
+  #license-diff-ui.ld-theme-light #license-diff-picker-list {
+    background-color: #ffffff !important;
+    border-color: #868e96 !important;
+    color: #333333 !important;
+  }
 
-#license-diff-progress {
-  width: 0%;
-  height: 100%;  /* Set to 100% to fill container vertically */
-  background-color: #4CAF50;
-  border-radius: 8px;
-  transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-}
+  #license-diff-ui.ld-theme-light #license-diff-url a {
+    color: #2d682d !important;
+  }
 
-/* Disable transition helper class (used during reset to prevent reverse animation) */
-#license-diff-progress.no-transition {
-  transition: none !important;
-}
+  #license-diff-ui.ld-theme-light #license-diff-url a:hover {
+    color: #1a3d1a !important;
+    border-bottom: 1px dotted #1a3d1a !important;
+  }
 
-/* Create a separate class for the animated state */
-#license-diff-progress.animating {
-  background-image: linear-gradient(45deg, rgba(255, 255, 255, 0.15) 25%, transparent 25%,
-      transparent 50%, rgba(255, 255, 255, 0.15) 50%,
-      rgba(255, 255, 255, 0.15) 75%, transparent 75%, transparent);
-  background-size: 20px 20px;
-  animation: license-diff-progress-bar-stripes 2s linear infinite;
+  #license-diff-ui.ld-theme-light .source-badge.source-licensedb {
+    background-color: rgba(76, 175, 80, 0.16) !important;
+    color: #2d682d !important;
+    border-color: rgba(76, 175, 80, 0.35) !important;
+  }
+
+  #license-diff-ui.ld-theme-light .source-badge.source-spdx {
+    background-color: rgba(33, 150, 243, 0.15) !important;
+    color: #1565c0 !important;
+    border-color: rgba(33, 150, 243, 0.35) !important;
+  }
+
+  #license-diff-ui.ld-theme-light .deprecated-badge {
+    background-color: rgba(245, 158, 11, 0.15) !important;
+    color: #92400e !important;
+    border-color: rgba(245, 158, 11, 0.35) !important;
+  }
+
+  #license-diff-ui.ld-theme-light .license-diff-notification.info {
+    background-color: #e7f3fe !important;
+    color: #0c5460 !important;
+    border-left: 4px solid #17a2b8 !important;
+  }
+
+  #license-diff-ui.ld-theme-light .license-diff-notification.warning {
+    background-color: #fff3cd !important;
+    color: #856404 !important;
+    border-left: 4px solid #ffc107 !important;
+  }
+
+  #license-diff-ui.ld-theme-light .license-diff-notification.error {
+    background-color: #f8d7da !important;
+    color: #721c24 !important;
+    border-left: 4px solid #dc3545 !important;
+  }
+
+  #license-diff-ui.ld-theme-light .license-diff-notification.success {
+    background-color: #d4edda !important;
+    color: #155724 !important;
+    border-left: 4px solid #28a745 !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-progress-container {
+    background-color: rgba(0, 0, 0, 0.05) !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-progress {
+    background-color: #4CAF50 !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-display {
+    background-color: #fafafa !important;
+    border: 1px solid #eee !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-display ins {
+    background-color: #e6ffe6 !important;
+    color: #0a5b0a !important;
+    box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.2) !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-display del {
+    background-color: #ffe6e6 !important;
+    color: #7a0000 !important;
+    box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.2) !important;
+  }
+
+  #license-diff-ui.ld-theme-light button:hover:not(:disabled) {
+    background-color: #e9ecef !important;
+  }
+
+  #license-diff-ui.ld-theme-light #license-diff-picker-button:hover {
+    background-color: #ffffff !important;
+    border-color: #495057 !important;
+  }
+
+  /* Dark */
+  #license-diff-ui.ld-theme-dark {
+    background-color: #0d1117 !important;
+    color: #f0f6fc !important;
+    border: 1px solid #3d444d !important;
+  }
+
+  #license-diff-ui.ld-theme-dark button {
+    background-color: #0d1117 !important;
+    color: #f0f6fc !important;
+    border: 1px solid #6e7681 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-status {
+    color: #f0f6fc !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-result-grouping select {
+    background-color: #212830 !important;
+    color: #f0f6fc !important;
+    -webkit-text-fill-color: #f0f6fc !important;
+    border: 1px solid #6e7681 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-picker-button,
+  #license-diff-ui.ld-theme-dark #license-diff-picker-list {
+    background-color: #212830 !important;
+    color: #f0f6fc !important;
+    border-color: #6e7681 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-picker-list {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-picker-list .ldiff-opt.is-active {
+    background-color: rgba(68, 147, 248, 0.18) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-picker-list .ldiff-opt.is-selected {
+    background-color: rgba(68, 147, 248, 0.3) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-opt-flag {
+    background-color: rgba(245, 158, 11, 0.2) !important;
+    color: #fcd34d !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-url a {
+    color: #4493f8 !important;
+    border-bottom: 1px dotted transparent !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-url a:hover {
+    border-bottom: 1px solid #4493f8 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .source-badge.source-licensedb {
+    background-color: rgba(63, 185, 80, 0.2) !important;
+    color: #aff5b4 !important;
+    border-color: rgba(63, 185, 80, 0.45) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .source-badge.source-spdx {
+    background-color: rgba(68, 147, 248, 0.22) !important;
+    color: #cfe8ff !important;
+    border-color: rgba(68, 147, 248, 0.45) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .deprecated-badge {
+    background-color: rgba(245, 158, 11, 0.18) !important;
+    color: #fcd34d !important;
+    border-color: rgba(245, 158, 11, 0.4) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-progress-container {
+    background-color: #212830 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-progress {
+    background-color: #238636 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .license-diff-notification.info {
+    background-color: #0b2a3a !important;
+    color: #cfeaf5 !important;
+    border-left: 4px solid #38bdf8 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .license-diff-notification.warning {
+    background-color: #2a1f00 !important;
+    color: #ffe08a !important;
+    border-left: 4px solid #fbbf24 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .license-diff-notification.error {
+    background-color: #da3633 !important;
+    color: #ffffff !important;
+    border-left: 4px solid #f87171 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .license-diff-notification.success {
+    background-color: #238636 !important;
+    color: #ffffff !important;
+    border-left: 4px solid #34d399 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display {
+    background-color: #212830 !important;
+    border: 1px solid #3b3e46 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display ins {
+    background-color: #033a16 !important;
+    color: #aff5b4 !important;
+    box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display del {
+    background-color: #67060c !important;
+    color: #ffdcd7 !important;
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display::-webkit-scrollbar-thumb {
+    background-color: #4b5563 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display::-webkit-scrollbar-thumb:hover {
+    background-color: #64748b !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-pending {
+    color: #9ca3af !important;
+  }
+
+  #license-diff-ui.ld-theme-dark :focus-visible {
+    outline-color: #79b8ff !important;
+  }
+
+  /* ===== Theme overrides for the new surfaces ===== */
+  #license-diff-ui.ld-theme-light .ldiff-metric-val,
+  #license-diff-ui.ld-theme-light #license-diff-display .ldiff-chip {
+    color: #333333 !important;
+  }
+
+  #license-diff-ui.ld-theme-light .ldiff-tool-btn {
+    background-color: #ffffff !important;
+    color: #333333 !important;
+    border-color: #868e96 !important;
+  }
+
+  #license-diff-ui.ld-theme-light .ldiff-tool-btn:hover:not(:disabled) {
+    background-color: #e9ecef !important;
+  }
+
+  #license-diff-ui.ld-theme-light .ldiff-tool-toggle[aria-pressed="true"],
+  #license-diff-ui.ld-theme-light .ldiff-tool-toggle[aria-pressed="true"]:hover {
+    background-color: #d6e4ff !important;
+    border-color: #2563eb !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .license-diff-close:hover,
+  #license-diff-ui.ld-theme-dark .copy-spdx-button:hover {
+    background-color: #2d353e !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-meta {
+    background-color: rgba(255, 255, 255, 0.04) !important;
+    border-color: #3b3e46 !important;
+  }
+
+  /* Muted text needs a lighter value on dark backgrounds to stay above 4.5:1 */
+  #license-diff-ui.ld-theme-dark .ldiff-opt-group,
+  #license-diff-ui.ld-theme-dark .ldiff-opt-sub,
+  #license-diff-ui.ld-theme-dark .ldiff-metric-key,
+  #license-diff-ui.ld-theme-dark .ldiff-metric-toggle,
+  #license-diff-ui.ld-theme-dark .spdx-id,
+  #license-diff-ui.ld-theme-dark .ldiff-nav-counter,
+  #license-diff-ui.ld-theme-dark #license-diff-result-grouping label {
+    color: #a9b1ba !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-metric-toggle {
+    border-color: #6e7681 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-metric-toggle:hover,
+  #license-diff-ui.ld-theme-dark .ldiff-metric-toggle[aria-expanded="true"] {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-meta .ldiff-metric-more {
+    border-top-color: #3b3e46 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip {
+    background-color: rgba(255, 255, 255, 0.06) !important;
+    border-color: #3b3e46 !important;
+    color: #f0f6fc !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
+    color: #aff5b4 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-metric.ldiff-metric-flag {
+    background-color: rgba(68, 147, 248, 0.22) !important;
+    border-color: rgba(68, 147, 248, 0.45) !important;
+    color: #cfe8ff !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip-ins {
+    background-color: rgba(63, 185, 80, 0.2) !important;
+    border-color: rgba(63, 185, 80, 0.45) !important;
+    color: #aff5b4 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip-del {
+    background-color: rgba(248, 113, 113, 0.2) !important;
+    border-color: rgba(248, 113, 113, 0.45) !important;
+    color: #ffdcd7 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-summary {
+    border-bottom-color: #3b3e46 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-tool-btn {
+    background-color: #212830 !important;
+    color: #f0f6fc !important;
+    border-color: #6e7681 !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-tool-btn:hover:not(:disabled) {
+    background-color: #2d353e !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .ldiff-tool-toggle[aria-pressed="true"] {
+    background-color: rgba(68, 147, 248, 0.25) !important;
+    border-color: rgba(68, 147, 248, 0.5) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark #license-diff-display .ldiff-error {
+    background-color: rgba(245, 158, 11, 0.18) !important;
+    border-color: rgba(245, 158, 11, 0.4) !important;
+    color: #fcd34d !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #license-diff-ui,
+      #license-diff-ui *,
+      #license-diff-ui *::before,
+      #license-diff-ui *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 @keyframes license-diff-progress-bar-stripes {
@@ -193,262 +1268,6 @@
   100% {
     background-position: 20px 0;
   }
-}
-
-#license-diff-picker {
-  position: relative;
-  width: 100%;
-  margin-bottom: 12px;
-}
-
-#license-diff-ui #license-diff-picker-button {
-  width: 100%;
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-align: left;
-  font: inherit;
-  padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background-color: #ffffff;
-  color: #333;
-  cursor: pointer;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
-}
-
-#license-diff-ui #license-diff-picker-button:hover {
-  border-color: rgba(0, 0, 0, 0.3);
-}
-
-#license-diff-ui #license-diff-picker-button[aria-expanded="true"] {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
-}
-
-#license-diff-ui #license-diff-picker .ldiff-opt-current {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0;
-  background: none !important;
-}
-
-#license-diff-ui .ldiff-picker-caret {
-  flex: 0 0 auto;
-  align-self: flex-start;
-  margin-top: 8px;
-  width: 0;
-  height: 0;
-  border-left: 5px solid transparent;
-  border-right: 5px solid transparent;
-  border-top: 6px solid currentColor;
-  opacity: 0.55;
-}
-
-#license-diff-picker-list {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 10;
-  margin: 0;
-  padding: 4px;
-  list-style: none;
-  max-height: min(320px, 50vh);
-  overflow-y: auto;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background-color: #ffffff;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
-}
-
-#license-diff-ui .ldiff-opt-group {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #5f6771;
-  padding: 8px 10px 4px;
-}
-
-#license-diff-ui .ldiff-opt {
-  display: block;
-  padding: 7px 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-#license-diff-ui .ldiff-opt-main {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-#license-diff-ui .ldiff-opt-id {
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#license-diff-ui .ldiff-opt-pct {
-  flex: 0 0 auto;
-  font-size: 12px;
-  line-height: 1.4;
-  font-variant-numeric: tabular-nums;
-}
-
-#license-diff-ui .ldiff-opt-sub {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  line-height: 1.4;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: #5f6771;
-}
-
-#license-diff-ui .ldiff-opt-flag {
-  padding: 0 5px;
-  border-radius: 999px;
-  font-weight: 700;
-  background-color: rgba(245, 158, 11, 0.22);
-  color: #7c3d06;
-}
-
-#license-diff-picker-list .ldiff-opt.is-active {
-  background-color: rgba(37, 99, 235, 0.1);
-}
-
-#license-diff-picker-list .ldiff-opt.is-selected {
-  background-color: rgba(37, 99, 235, 0.16);
-}
-
-#license-diff-picker-list .ldiff-opt.is-selected .ldiff-opt-id {
-  font-weight: 700;
-}
-
-#license-diff-picker-list::-webkit-scrollbar {
-  width: 8px;
-}
-
-#license-diff-picker-list::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.2);
-  border-radius: 20px;
-}
-
-#license-diff-status {
-  font-size: 14px;
-  margin-bottom: 12px;
-  color: #666;
-  font-weight: 500;
-}
-
-#license-diff-url {
-  margin-bottom: 12px;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-#license-diff-url a {
-  color: #2d682d;
-  text-decoration: none;
-  font-weight: 500;
-  transition: all 0.2s ease;
-  border-bottom: 1px dotted transparent;
-}
-
-#license-diff-url a:hover {
-  color: #1a3d1a;
-  border-bottom: 1px dotted #1a3d1a;
-}
-
-#license-diff-display {
-  margin-top: 0;
-  overflow: auto;
-  padding: 16px;
-  border-radius: 8px;
-  font-size: 12px;
-  line-height: 1.6;
-  background-color: rgba(0, 0, 0, 0.02);
-  flex: 0 1 auto;
-  min-height: 0;
-  position: relative;
-  box-sizing: border-box;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
-  white-space: normal;
-  word-break: normal;
-  overflow-wrap: normal;
-}
-
-#license-diff-display .ldiff-output {
-  white-space: pre-wrap;
-  tab-size: 4;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-  margin: 0;
-  word-break: normal;
-  overflow-wrap: break-word;
-  background-color: transparent !important;
-  color: inherit !important;
-  border: none !important;
-  line-height: inherit !important;
-}
-
-#license-diff-display .ldiff-pending {
-  padding: 12px;
-  color: #6b7280;
-  font-style: italic;
-  text-align: center;
-}
-
-/* Custom scrollbar for the diff display */
-#license-diff-display::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-#license-diff-display::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-#license-diff-display::-webkit-scrollbar-thumb {
-  background-color: rgba(0, 0, 0, 0.2);
-  border-radius: 20px;
-}
-
-#license-diff-display::-webkit-scrollbar-thumb:hover {
-  background-color: rgba(0, 0, 0, 0.3);
-}
-
-/* Notification container - move to the top of the viewport */
-#license-diff-notifications {
-  width: 100% !important;
-  margin-bottom: 16px;
-  overflow: visible; 
-  position: sticky;
-  top: 0;
-  z-index: 10;
-}
-
-/* Individual notification - improved visibility */
-#license-diff-ui .license-diff-notification {
-  box-sizing: border-box;
-  width: 100% !important;
-  margin: 0 0 8px !important;
-  padding: 10px 14px !important;
-  border-radius: 8px;
-  font-size: 14px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);  /* Stronger shadow for better visibility */
-  animation: license-diff-slideIn 0.3s ease-out;
-  transition: all 0.2s ease;
-  line-height: 1.5;
 }
 
 @keyframes license-diff-slideIn {
@@ -472,767 +1291,5 @@
   to {
     opacity: 0;
     transform: translateY(-10px);
-  }
-}
-
-/* Styling for diff results */
-#license-diff-display ins {
-  background-color: #e8f5e9;
-  text-decoration: underline;
-  text-decoration-style: solid;
-  text-underline-offset: 2px;
-  padding: 0 3px;
-  border-radius: 3px;
-  margin: 0 1px;
-  box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.2);
-  transition: background-color 0.2s ease;
-}
-
-#license-diff-display del {
-  background-color: #ffebee;
-  text-decoration: line-through;
-  padding: 0 3px;
-  border-radius: 3px;
-  margin: 0 1px;
-  box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.2);
-  transition: background-color 0.2s ease;
-}
-
-#license-diff-display .ldiff-output span {
-  padding: 0 1px;
-}
-
-/* Read out by screen readers, which often skip ins and del. Generated text stays
-   out of copied and selected text. */
-#license-diff-display ins::before,
-#license-diff-display ins::after,
-#license-diff-display del::before,
-#license-diff-display del::after {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-#license-diff-display ins::before { content: " [only in selection:] "; }
-#license-diff-display del::before { content: " [only in reference:] "; }
-#license-diff-display ins::after,
-#license-diff-display del::after { content: " [end] "; }
-
-/* SPDX ID and copy button styling */
-#license-diff-ui .spdx-container {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 4px;
-  position: relative;
-}
-
-#license-diff-ui .spdx-id {
-  font-weight: 500;
-  font-size: 12px;
-  color: #5f6771;
-}
-
-#license-diff-ui .copy-spdx-button {
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 3px;
-  margin-left: 4px;
-  border-radius: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.85;
-  transition: all 0.2s ease;
-  vertical-align: middle;
-  position: static;
-}
-
-#license-diff-ui .copy-spdx-button:hover {
-  opacity: 1;
-  background-color: rgba(0, 0, 0, 0.08);
-}
-
-#license-diff-ui .source-badge {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  vertical-align: middle;
-}
-
-#license-diff-ui .source-badge.source-licensedb {
-  background-color: rgba(76, 175, 80, 0.16);
-  color: #2d682d;
-  border: 1px solid rgba(76, 175, 80, 0.35);
-}
-
-#license-diff-ui .source-badge.source-spdx {
-  background-color: rgba(33, 150, 243, 0.15);
-  color: #1565c0;
-  border: 1px solid rgba(33, 150, 243, 0.35);
-}
-
-#license-diff-ui .deprecated-badge {
-  display: inline-flex;
-  align-items: center;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.2px;
-  background-color: rgba(245, 158, 11, 0.15);
-  color: #92400e;
-  border: 1px solid rgba(245, 158, 11, 0.35);
-}
-
-/* Light */
-#license-diff-ui.ld-theme-light {
-  background-color: #ffffff !important;
-  color: #333333 !important;
-  border: 1px solid rgba(0, 0, 0, 0.1) !important;
-}
-
-#license-diff-ui.ld-theme-light button {
-  background-color: #ffffff !important;
-  color: #333333 !important;
-  border: 1px solid #868e96 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-status {
-  color: #333333 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-result-grouping select {
-  background-color: #ffffff !important;
-  color: #333333 !important;
-  -webkit-text-fill-color: #333333 !important;
-  border-color: #868e96 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-picker-button {
-  background-color: #ffffff !important;
-  color: #333333 !important;
-  border-color: #868e96 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-picker-list {
-  background-color: #ffffff !important;
-  border-color: #868e96 !important;
-  color: #333333 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-url a {
-  color: #2d682d !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-url a:hover {
-  color: #1a3d1a !important;
-  border-bottom: 1px dotted #1a3d1a !important;
-}
-
-#license-diff-ui.ld-theme-light .source-badge.source-licensedb {
-  background-color: rgba(76, 175, 80, 0.16) !important;
-  color: #2d682d !important;
-  border-color: rgba(76, 175, 80, 0.35) !important;
-}
-
-#license-diff-ui.ld-theme-light .source-badge.source-spdx {
-  background-color: rgba(33, 150, 243, 0.15) !important;
-  color: #1565c0 !important;
-  border-color: rgba(33, 150, 243, 0.35) !important;
-}
-
-#license-diff-ui.ld-theme-light .deprecated-badge {
-  background-color: rgba(245, 158, 11, 0.15) !important;
-  color: #92400e !important;
-  border-color: rgba(245, 158, 11, 0.35) !important;
-}
-
-#license-diff-ui.ld-theme-light .license-diff-notification.info {
-  background-color: #e7f3fe !important;
-  color: #0c5460 !important;
-  border-left: 4px solid #17a2b8 !important;
-}
-
-#license-diff-ui.ld-theme-light .license-diff-notification.warning {
-  background-color: #fff3cd !important;
-  color: #856404 !important;
-  border-left: 4px solid #ffc107 !important;
-}
-
-#license-diff-ui.ld-theme-light .license-diff-notification.error {
-  background-color: #f8d7da !important;
-  color: #721c24 !important;
-  border-left: 4px solid #dc3545 !important;
-}
-
-#license-diff-ui.ld-theme-light .license-diff-notification.success {
-  background-color: #d4edda !important;
-  color: #155724 !important;
-  border-left: 4px solid #28a745 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-progress-container {
-  background-color: rgba(0, 0, 0, 0.05) !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-progress {
-  background-color: #4CAF50 !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-display {
-  background-color: #fafafa !important;
-  border: 1px solid #eee !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-display ins {
-  background-color: #e6ffe6 !important;
-  color: #0a5b0a !important;
-  box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.2) !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-display del {
-  background-color: #ffe6e6 !important;
-  color: #7a0000 !important;
-  box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.2) !important;
-}
-
-#license-diff-ui.ld-theme-light button:hover:not(:disabled) {
-  background-color: #e9ecef !important;
-}
-
-#license-diff-ui.ld-theme-light #license-diff-picker-button:hover {
-  background-color: #ffffff !important;
-  border-color: #495057 !important;
-}
-
-/* Dark */
-#license-diff-ui.ld-theme-dark {
-  background-color: #0d1117 !important;
-  color: #f0f6fc !important;
-  border: 1px solid #3d444d !important;
-}
-
-#license-diff-ui.ld-theme-dark button {
-  background-color: #0d1117 !important;
-  color: #f0f6fc !important;
-  border: 1px solid #6e7681 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-status {
-  color: #f0f6fc !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-result-grouping select {
-  background-color: #212830 !important;
-  color: #f0f6fc !important;
-  -webkit-text-fill-color: #f0f6fc !important;
-  border: 1px solid #6e7681 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-picker-button,
-#license-diff-ui.ld-theme-dark #license-diff-picker-list {
-  background-color: #212830 !important;
-  color: #f0f6fc !important;
-  border-color: #6e7681 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-picker-list {
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-picker-list .ldiff-opt.is-active {
-  background-color: rgba(68, 147, 248, 0.18) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-picker-list .ldiff-opt.is-selected {
-  background-color: rgba(68, 147, 248, 0.3) !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-opt-flag {
-  background-color: rgba(245, 158, 11, 0.2) !important;
-  color: #fcd34d !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-url a {
-  color: #4493f8 !important;
-  border-bottom: 1px dotted transparent !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-url a:hover {
-  border-bottom: 1px solid #4493f8 !important;
-}
-
-#license-diff-ui.ld-theme-dark .source-badge.source-licensedb {
-  background-color: rgba(63, 185, 80, 0.2) !important;
-  color: #aff5b4 !important;
-  border-color: rgba(63, 185, 80, 0.45) !important;
-}
-
-#license-diff-ui.ld-theme-dark .source-badge.source-spdx {
-  background-color: rgba(68, 147, 248, 0.22) !important;
-  color: #cfe8ff !important;
-  border-color: rgba(68, 147, 248, 0.45) !important;
-}
-
-#license-diff-ui.ld-theme-dark .deprecated-badge {
-  background-color: rgba(245, 158, 11, 0.18) !important;
-  color: #fcd34d !important;
-  border-color: rgba(245, 158, 11, 0.4) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-progress-container {
-  background-color: #212830 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-progress {
-  background-color: #238636 !important;
-}
-
-#license-diff-ui.ld-theme-dark .license-diff-notification.info {
-  background-color: #0b2a3a !important;
-  color: #cfeaf5 !important;
-  border-left: 4px solid #38bdf8 !important;
-}
-
-#license-diff-ui.ld-theme-dark .license-diff-notification.warning {
-  background-color: #2a1f00 !important;
-  color: #ffe08a !important;
-  border-left: 4px solid #fbbf24 !important;
-}
-
-#license-diff-ui.ld-theme-dark .license-diff-notification.error {
-  background-color: #da3633 !important;
-  color: #ffffff !important;
-  border-left: 4px solid #f87171 !important;
-}
-
-#license-diff-ui.ld-theme-dark .license-diff-notification.success {
-  background-color: #238636 !important;
-  color: #ffffff !important;
-  border-left: 4px solid #34d399 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display {
-  background-color: #212830 !important;
-  border: 1px solid #3b3e46 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display ins {
-  background-color: #033a16 !important;
-  color: #aff5b4 !important;
-  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.35) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display del {
-  background-color: #67060c !important;
-  color: #ffdcd7 !important;
-  box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.35) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display::-webkit-scrollbar-thumb {
-  background-color: #4b5563 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display::-webkit-scrollbar-thumb:hover {
-  background-color: #64748b !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-pending {
-  color: #9ca3af !important;
-}
-
-/* ===== Match metrics panel ===== */
-#license-diff-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  margin-bottom: 12px;
-  padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-  background-color: rgba(0, 0, 0, 0.02);
-}
-
-#license-diff-ui .ldiff-metric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: nowrap;
-}
-
-#license-diff-ui .ldiff-metric-key {
-  color: #5f6771;
-  letter-spacing: 0.2px;
-}
-
-#license-diff-ui .ldiff-metric-val {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-#license-diff-ui .ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
-  color: #1b7a2f;
-}
-
-#license-diff-ui .ldiff-metric.ldiff-metric-flag {
-  order: 1;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background-color: rgba(33, 150, 243, 0.14);
-  border: 1px solid rgba(33, 150, 243, 0.3);
-  font-weight: 700;
-}
-
-#license-diff-ui .ldiff-metric-toggle {
-  order: 2;
-  margin: 0;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background-color: transparent;
-  color: #5f6771;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1.6;
-  cursor: pointer;
-}
-
-#license-diff-ui .ldiff-metric-toggle:hover {
-  background-color: rgba(0, 0, 0, 0.05);
-}
-
-#license-diff-ui .ldiff-metric-toggle[aria-expanded="true"] {
-  background-color: rgba(0, 0, 0, 0.06);
-  border-color: rgba(0, 0, 0, 0.3);
-  font-weight: 700;
-}
-
-/* Full-width row so expanding never reflows the headline metrics. */
-#license-diff-meta .ldiff-metric-more {
-  order: 3;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-/* ===== Diff toolbar ===== */
-#license-diff-diff-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 8px;
-  flex-wrap: wrap;
-}
-
-#license-diff-ui .ldiff-tool-spacer {
-  flex: 1 1 auto;
-}
-
-#license-diff-ui .ldiff-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-#license-diff-ui .ldiff-nav-counter {
-  font-size: 12px;
-  color: #5f6771;
-  min-width: 84px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-#license-diff-ui .ldiff-tool-btn {
-  font: inherit;
-  font-size: 12px;
-  line-height: 1;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid rgba(0, 0, 0, 0.15);
-  background-color: #fff;
-  color: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
-}
-
-#license-diff-ui .ldiff-tool-btn:hover:not(:disabled) {
-  background-color: rgba(0, 0, 0, 0.06);
-}
-
-#license-diff-ui .ldiff-tool-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-#license-diff-ui .ldiff-tool-btn:focus-visible,
-#license-diff-ui select:focus-visible,
-#license-diff-ui #license-diff-picker-button:focus-visible,
-#license-diff-ui .copy-spdx-button:focus-visible,
-#license-diff-ui .ldiff-metric-toggle:focus-visible,
-#license-diff-ui #license-diff-url a:focus-visible,
-#license-diff-ui .license-diff-close:focus-visible,
-#license-diff-display .ldiff-output:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: 2px;
-}
-
-#license-diff-ui.ld-theme-dark :focus-visible {
-  outline-color: #79b8ff !important;
-}
-
-#license-diff-ui .ldiff-tool-toggle[aria-pressed="true"] {
-  background-color: rgba(37, 99, 235, 0.14);
-  border-color: rgba(37, 99, 235, 0.4);
-  font-weight: 700;
-}
-
-/* ===== Diff summary ===== */
-#license-diff-display .ldiff-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-#license-diff-display .ldiff-chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.6;
-  white-space: nowrap;
-  border: 1px solid rgba(0, 0, 0, 0.12);
-  background-color: rgba(0, 0, 0, 0.03);
-  font-variant-numeric: tabular-nums;
-}
-
-#license-diff-display .ldiff-chip-ins {
-  background-color: rgba(76, 175, 80, 0.16);
-  border-color: rgba(76, 175, 80, 0.35);
-}
-
-#license-diff-display .ldiff-chip-del {
-  background-color: rgba(244, 67, 54, 0.14);
-  border-color: rgba(244, 67, 54, 0.35);
-}
-
-/* ===== Change highlighting and context folding ===== */
-#license-diff-display .ldiff-change.ldiff-current {
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
-  border-radius: 3px;
-}
-
-#license-diff-display .ldiff-ctx-fold {
-  display: none;
-  opacity: 0.6;
-  font-style: italic;
-}
-
-#license-diff-display .ldiff-output.ldiff-folded .ldiff-ctx-fold {
-  display: inline;
-}
-
-#license-diff-display .ldiff-output.ldiff-folded .ldiff-ctx-mid {
-  display: none;
-}
-
-/* ===== Raw-text fallback ===== */
-#license-diff-display .ldiff-error {
-  padding: 10px 12px;
-  margin-bottom: 10px;
-  border-radius: 8px;
-  font-size: 12px;
-  background-color: rgba(245, 158, 11, 0.15);
-  border: 1px solid rgba(245, 158, 11, 0.35);
-}
-
-#license-diff-display .ldiff-preview pre {
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  font-family: inherit;
-  font-size: 12px;
-  margin: 6px 0 14px;
-}
-
-/* ===== Theme overrides for the new surfaces ===== */
-#license-diff-ui.ld-theme-light .ldiff-metric-val,
-#license-diff-ui.ld-theme-light #license-diff-display .ldiff-chip {
-  color: #333333 !important;
-}
-
-#license-diff-ui.ld-theme-light .ldiff-tool-btn {
-  background-color: #ffffff !important;
-  color: #333333 !important;
-  border-color: #868e96 !important;
-}
-
-#license-diff-ui.ld-theme-light .ldiff-tool-btn:hover:not(:disabled) {
-  background-color: #e9ecef !important;
-}
-
-#license-diff-ui.ld-theme-light .ldiff-tool-toggle[aria-pressed="true"],
-#license-diff-ui.ld-theme-light .ldiff-tool-toggle[aria-pressed="true"]:hover {
-  background-color: #d6e4ff !important;
-  border-color: #2563eb !important;
-}
-
-#license-diff-ui.ld-theme-dark .license-diff-close:hover,
-#license-diff-ui.ld-theme-dark .copy-spdx-button:hover {
-  background-color: #2d353e !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-meta {
-  background-color: rgba(255, 255, 255, 0.04) !important;
-  border-color: #3b3e46 !important;
-}
-
-/* Muted text needs a lighter value on dark backgrounds to stay above 4.5:1 */
-#license-diff-ui.ld-theme-dark .ldiff-opt-group,
-#license-diff-ui.ld-theme-dark .ldiff-opt-sub,
-#license-diff-ui.ld-theme-dark .ldiff-metric-key,
-#license-diff-ui.ld-theme-dark .ldiff-metric-toggle,
-#license-diff-ui.ld-theme-dark .spdx-id,
-#license-diff-ui.ld-theme-dark .ldiff-nav-counter,
-#license-diff-ui.ld-theme-dark #license-diff-result-grouping label {
-  color: #a9b1ba !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-metric-toggle {
-  border-color: #6e7681 !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-metric-toggle:hover,
-#license-diff-ui.ld-theme-dark .ldiff-metric-toggle[aria-expanded="true"] {
-  background-color: rgba(255, 255, 255, 0.08) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-meta .ldiff-metric-more {
-  border-top-color: #3b3e46 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip {
-  background-color: rgba(255, 255, 255, 0.06) !important;
-  border-color: #3b3e46 !important;
-  color: #f0f6fc !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
-  color: #aff5b4 !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-metric.ldiff-metric-flag {
-  background-color: rgba(68, 147, 248, 0.22) !important;
-  border-color: rgba(68, 147, 248, 0.45) !important;
-  color: #cfe8ff !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip-ins {
-  background-color: rgba(63, 185, 80, 0.2) !important;
-  border-color: rgba(63, 185, 80, 0.45) !important;
-  color: #aff5b4 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-chip-del {
-  background-color: rgba(248, 113, 113, 0.2) !important;
-  border-color: rgba(248, 113, 113, 0.45) !important;
-  color: #ffdcd7 !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-summary {
-  border-bottom-color: #3b3e46 !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-tool-btn {
-  background-color: #212830 !important;
-  color: #f0f6fc !important;
-  border-color: #6e7681 !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-tool-btn:hover:not(:disabled) {
-  background-color: #2d353e !important;
-}
-
-#license-diff-ui.ld-theme-dark .ldiff-tool-toggle[aria-pressed="true"] {
-  background-color: rgba(68, 147, 248, 0.25) !important;
-  border-color: rgba(68, 147, 248, 0.5) !important;
-}
-
-#license-diff-ui.ld-theme-dark #license-diff-display .ldiff-error {
-  background-color: rgba(245, 158, 11, 0.18) !important;
-  border-color: rgba(245, 158, 11, 0.4) !important;
-  color: #fcd34d !important;
-}
-
-/* ===== Small windows, including zoomed-in ones ===== */
-@media (max-width: 740px) {
-  #license-diff-ui {
-    top: 8px;
-    right: 8px;
-    width: calc(100vw - 16px);
-    max-height: calc(100vh - 16px);
-    padding: 12px;
-  }
-
-  #license-diff-toolbar {
-    flex-wrap: nowrap;
-  }
-
-  #license-diff-result-grouping {
-    min-width: 0;
-  }
-}
-
-/* Too short to fit everything: the whole panel scrolls, and the diff can still
-   fill the window below the close button. */
-@media (max-height: 640px) {
-  #license-diff-ui {
-    top: 8px;
-    max-height: calc(100vh - 16px);
-  }
-
-  #license-diff-toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 11;
-    background-color: inherit;
-  }
-
-  #license-diff-display {
-    flex-shrink: 0;
-    max-height: max(160px, calc(100vh - 160px));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  #license-diff-ui,
-  #license-diff-ui *,
-  #license-diff-ui *::before,
-  #license-diff-ui *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
   }
 }

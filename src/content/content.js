@@ -19,12 +19,13 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       if (!el) return;
       try {
         if (el.style && typeof el.style[prop] !== 'undefined') {
-          el.style[prop] = value;
+          // The stylesheet is all !important, so inline values must be too.
+          el.style.setProperty(prop, value, 'important');
           return;
         }
       } catch { /* ignore */ }
       const prev = (el.getAttribute && el.getAttribute('style')) || '';
-      const next = `${prev}${prev && !prev.trim().endsWith(';') ? ';' : ''}${prop}: ${value};`;
+      const next = `${prev}${prev && !prev.trim().endsWith(';') ? ';' : ''}${prop}: ${value} !important;`;
       try { el.setAttribute('style', next); } catch { /* ignore */ }
     };
 
