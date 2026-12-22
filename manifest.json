@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "LicenseDB License Diff",
   "version": "0.2.0",
-  "description": "Compares and diffs selected text using AboutCode's ScanCode LicenseDB license list and SPDX License List.",
+  "description": "Compare selected text with open source software licenses from SPDX and ScanCode LicenseDB, and see a word-by-word license diff.",
   "permissions": [
     "activeTab",
     "scripting",
