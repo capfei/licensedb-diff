@@ -808,7 +808,7 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       } catch { /* ignore */ }
 
       setTimeout(() => {
-        setStyleProp(notification, 'animation', 'fadeOut 0.3s ease-in-out');
+        setStyleProp(notification, 'animation', 'license-diff-fadeOut 0.3s ease-in-out');
         notification.addEventListener('animationend', () => {
           try { notification.parentNode?.removeChild(notification); } catch { /* ignore */ }
         });
@@ -1071,12 +1071,12 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
     const style = existingStyle || createEl('style');
     style.id = styleId;
     style.textContent = `
-      @keyframes fadeIn {
+      @keyframes license-diff-fadeIn {
         from { opacity: 0; transform: translateY(-10px); }
         to { opacity: 1; transform: translateY(0); }
       }
 
-      @keyframes fadeOut {
+      @keyframes license-diff-fadeOut {
         from { opacity: 1; transform: translateY(0); }
         to { opacity: 0; transform: translateY(-10px); }
       }

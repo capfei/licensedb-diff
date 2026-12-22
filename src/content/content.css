@@ -1,3 +1,27 @@
+/* Keep the page's own styles out of the panel: start from browser defaults, then
+   apply the rules below. Every rule here needs an id in its selector to outrank
+   this reset. The shapes inside icons keep their attributes. */
+#license-diff-ui {
+  all: initial;
+  direction: ltr;
+}
+
+#license-diff-ui :where(:not(svg *)),
+#license-diff-ui *::before,
+#license-diff-ui *::after {
+  all: revert;
+}
+
+#license-diff-ui .copy-spdx-button svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 #license-diff-ui {
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, Liberation Mono, monospace;
   position: fixed !important;
@@ -109,12 +133,12 @@
 
 /* The arrow is an element, not a background image: pages such as raw GitHub
    files forbid loading images, including ones written into the stylesheet. */
-.ldiff-select {
+#license-diff-ui .ldiff-select {
   position: relative;
   display: inline-flex;
 }
 
-.ldiff-select svg {
+#license-diff-ui .ldiff-select svg {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -158,10 +182,10 @@
       transparent 50%, rgba(255, 255, 255, 0.15) 50%,
       rgba(255, 255, 255, 0.15) 75%, transparent 75%, transparent);
   background-size: 20px 20px;
-  animation: progress-bar-stripes 2s linear infinite;
+  animation: license-diff-progress-bar-stripes 2s linear infinite;
 }
 
-@keyframes progress-bar-stripes {
+@keyframes license-diff-progress-bar-stripes {
   0% {
     background-position: 0 0;
   }
@@ -204,14 +228,14 @@
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
-#license-diff-picker .ldiff-opt-current {
+#license-diff-ui #license-diff-picker .ldiff-opt-current {
   flex: 1 1 auto;
   min-width: 0;
   padding: 0;
   background: none !important;
 }
 
-.ldiff-picker-caret {
+#license-diff-ui .ldiff-picker-caret {
   flex: 0 0 auto;
   align-self: flex-start;
   margin-top: 8px;
@@ -240,7 +264,7 @@
   box-shadow: 0 10px 26px rgba(0, 0, 0, 0.18);
 }
 
-.ldiff-opt-group {
+#license-diff-ui .ldiff-opt-group {
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -249,21 +273,21 @@
   padding: 8px 10px 4px;
 }
 
-.ldiff-opt {
+#license-diff-ui .ldiff-opt {
   display: block;
   padding: 7px 10px;
   border-radius: 6px;
   cursor: pointer;
 }
 
-.ldiff-opt-main {
+#license-diff-ui .ldiff-opt-main {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
 }
 
-.ldiff-opt-id {
+#license-diff-ui .ldiff-opt-id {
   font-size: 13px;
   font-weight: 700;
   line-height: 1.4;
@@ -272,14 +296,14 @@
   white-space: nowrap;
 }
 
-.ldiff-opt-pct {
+#license-diff-ui .ldiff-opt-pct {
   flex: 0 0 auto;
   font-size: 12px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
 }
 
-.ldiff-opt-sub {
+#license-diff-ui .ldiff-opt-sub {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -290,7 +314,7 @@
   color: #5f6771;
 }
 
-.ldiff-opt-flag {
+#license-diff-ui .ldiff-opt-flag {
   padding: 0 5px;
   border-radius: 999px;
   font-weight: 700;
@@ -414,7 +438,7 @@
 }
 
 /* Individual notification - improved visibility */
-.license-diff-notification {
+#license-diff-ui .license-diff-notification {
   box-sizing: border-box;
   width: 100% !important;
   margin: 0 0 8px !important;
@@ -422,12 +446,12 @@
   border-radius: 8px;
   font-size: 14px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);  /* Stronger shadow for better visibility */
-  animation: slideIn 0.3s ease-out;
+  animation: license-diff-slideIn 0.3s ease-out;
   transition: all 0.2s ease;
   line-height: 1.5;
 }
 
-@keyframes slideIn {
+@keyframes license-diff-slideIn {
   from {
     opacity: 0;
     transform: translateY(-10px);
@@ -439,7 +463,7 @@
   }
 }
 
-@keyframes fadeOut {
+@keyframes license-diff-fadeOut {
   from {
     opacity: 1;
     transform: translateY(0);
@@ -498,20 +522,20 @@
 #license-diff-display del::after { content: " [end] "; }
 
 /* SPDX ID and copy button styling */
-.spdx-container {
+#license-diff-ui .spdx-container {
   display: inline-flex;
   align-items: center;
   margin-left: 4px;
   position: relative;
 }
 
-.spdx-id {
+#license-diff-ui .spdx-id {
   font-weight: 500;
   font-size: 12px;
   color: #5f6771;
 }
 
-.copy-spdx-button {
+#license-diff-ui .copy-spdx-button {
   background: none;
   border: none;
   cursor: pointer;
@@ -527,12 +551,12 @@
   position: static;
 }
 
-.copy-spdx-button:hover {
+#license-diff-ui .copy-spdx-button:hover {
   opacity: 1;
   background-color: rgba(0, 0, 0, 0.08);
 }
 
-.source-badge {
+#license-diff-ui .source-badge {
   display: inline-flex;
   align-items: center;
   margin-left: 8px;
@@ -544,19 +568,19 @@
   vertical-align: middle;
 }
 
-.source-badge.source-licensedb {
+#license-diff-ui .source-badge.source-licensedb {
   background-color: rgba(76, 175, 80, 0.16);
   color: #2d682d;
   border: 1px solid rgba(76, 175, 80, 0.35);
 }
 
-.source-badge.source-spdx {
+#license-diff-ui .source-badge.source-spdx {
   background-color: rgba(33, 150, 243, 0.15);
   color: #1565c0;
   border: 1px solid rgba(33, 150, 243, 0.35);
 }
 
-.deprecated-badge {
+#license-diff-ui .deprecated-badge {
   display: inline-flex;
   align-items: center;
   margin-left: 8px;
@@ -840,7 +864,7 @@
   background-color: rgba(0, 0, 0, 0.02);
 }
 
-.ldiff-metric {
+#license-diff-ui .ldiff-metric {
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
@@ -849,21 +873,21 @@
   white-space: nowrap;
 }
 
-.ldiff-metric-key {
+#license-diff-ui .ldiff-metric-key {
   color: #5f6771;
   letter-spacing: 0.2px;
 }
 
-.ldiff-metric-val {
+#license-diff-ui .ldiff-metric-val {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
-.ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
+#license-diff-ui .ldiff-metric.ldiff-metric-primary .ldiff-metric-val {
   color: #1b7a2f;
 }
 
-.ldiff-metric.ldiff-metric-flag {
+#license-diff-ui .ldiff-metric.ldiff-metric-flag {
   order: 1;
   padding: 2px 9px;
   border-radius: 999px;
@@ -917,17 +941,17 @@
   flex-wrap: wrap;
 }
 
-.ldiff-tool-spacer {
+#license-diff-ui .ldiff-tool-spacer {
   flex: 1 1 auto;
 }
 
-.ldiff-nav {
+#license-diff-ui .ldiff-nav {
   display: inline-flex;
   align-items: center;
   gap: 4px;
 }
 
-.ldiff-nav-counter {
+#license-diff-ui .ldiff-nav-counter {
   font-size: 12px;
   color: #5f6771;
   min-width: 84px;
