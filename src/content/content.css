@@ -104,10 +104,29 @@
   background-color: #ffffff !important;
   color: #333 !important;
   appearance: none;
-  background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg xmlns='http://www.w3.org/2000/svg' width='292.4' height='292.4'%3E%3Cpath fill='%23666666' d='M287 69.4a17.6 17.6 0 0 0-13-5.4H18.4c-5 0-9.3 1.8-12.9 5.4A17.6 17.6 0 0 0 0 82.2c0 5 1.8 9.3 5.4 12.9l128 127.9c3.6 3.6 7.8 5.4 12.8 5.4s9.2-1.8 12.8-5.4L287 95c3.5-3.5 5.4-7.8 5.4-12.8 0-5-1.9-9.2-5.4-12.8z'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 10px auto;
+  background-image: none !important;
+}
+
+/* The arrow is an element, not a background image: pages such as raw GitHub
+   files forbid loading images, including ones written into the stylesheet. */
+.ldiff-select {
+  position: relative;
+  display: inline-flex;
+}
+
+.ldiff-select svg {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  width: 10px;
+  height: 6px;
+  margin-top: -3px;
+  fill: #5f6771;
+  pointer-events: none;
+}
+
+#license-diff-ui.ld-theme-dark .ldiff-select svg {
+  fill: #c9d1d9;
 }
 
 /* Progress bar container */
@@ -396,11 +415,10 @@
 
 /* Individual notification - improved visibility */
 .license-diff-notification {
-  width: calc(100% - 24px) !important;
-  margin: auto !important;
-  padding-inline: inherit !important;
-  padding: 12px;
-  margin-bottom: 12px;
+  box-sizing: border-box;
+  width: 100% !important;
+  margin: 0 0 8px !important;
+  padding: 10px 14px !important;
   border-radius: 8px;
   font-size: 14px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);  /* Stronger shadow for better visibility */
@@ -695,7 +713,6 @@
   color: #f0f6fc !important;
   -webkit-text-fill-color: #f0f6fc !important;
   border: 1px solid #6e7681 !important;
-  background-image: url("data:image/svg+xml;charset=US-ASCII,%3Csvg xmlns='http://www.w3.org/2000/svg' width='292.4' height='292.4'%3E%3Cpath fill='%23c9d1d9' d='M287 69.4a17.6 17.6 0 0 0-13-5.4H18.4c-5 0-9.3 1.8-12.9 5.4A17.6 17.6 0 0 0 0 82.2c0 5 1.8 9.3 5.4 12.9l128 127.9c3.6 3.6 7.8 5.4 12.8 5.4s9.2-1.8 12.8-5.4L287 95c3.5-3.5 5.4-7.8 5.4-12.8 0-5-1.9-9.2-5.4-12.8z'/%3E%3C/svg%3E") !important;
 }
 
 #license-diff-ui.ld-theme-dark #license-diff-picker-button,

@@ -216,7 +216,18 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       <option value="bySource">Group by source</option>
     `;
     groupingRow.appendChild(groupingLabel);
-    groupingRow.appendChild(groupingSelect);
+    const groupingField = createEl('span');
+    groupingField.className = 'ldiff-select';
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    const groupingArrow = document.createElementNS(SVG_NS, 'svg');
+    groupingArrow.setAttribute('viewBox', '0 0 10 6');
+    groupingArrow.setAttribute('aria-hidden', 'true');
+    const arrowPath = document.createElementNS(SVG_NS, 'path');
+    arrowPath.setAttribute('d', 'M0 0h10L5 6z');
+    groupingArrow.appendChild(arrowPath);
+    groupingField.appendChild(groupingSelect);
+    groupingField.appendChild(groupingArrow);
+    groupingRow.appendChild(groupingField);
     toolbar.insertBefore(groupingRow, closeButton);
 
     // Custom listbox: a native <select> cannot render two-line rows with a
