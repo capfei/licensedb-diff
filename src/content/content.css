@@ -301,6 +301,11 @@
     color: #5f6771 !important;
   }
 
+  #license-diff-ui .ldiff-opt-type::before {
+    content: "\00b7" !important;
+    margin-right: 6px !important;
+  }
+
   #license-diff-ui .ldiff-opt-flag {
     padding: 0 5px !important;
     border-radius: 999px !important;
@@ -541,6 +546,20 @@
     background-color: rgba(33, 150, 243, 0.15) !important;
     color: #1565c0 !important;
     border: 1px solid rgba(33, 150, 243, 0.35) !important;
+  }
+
+  #license-diff-ui .type-badge {
+    display: inline-flex !important;
+    align-items: center !important;
+    margin-left: 8px !important;
+    padding: 1px 7px !important;
+    border-radius: 999px !important;
+    font-size: 12px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.2px !important;
+    background-color: rgba(0, 0, 0, 0.05) !important;
+    color: #495057 !important;
+    border: 1px solid rgba(0, 0, 0, 0.2) !important;
   }
 
   #license-diff-ui .deprecated-badge {
@@ -1065,6 +1084,12 @@
     background-color: rgba(68, 147, 248, 0.22) !important;
     color: #cfe8ff !important;
     border-color: rgba(68, 147, 248, 0.45) !important;
+  }
+
+  #license-diff-ui.ld-theme-dark .type-badge {
+    background-color: rgba(255, 255, 255, 0.08) !important;
+    color: #d1d7e0 !important;
+    border-color: #6e7681 !important;
   }
 
   #license-diff-ui.ld-theme-dark .deprecated-badge {

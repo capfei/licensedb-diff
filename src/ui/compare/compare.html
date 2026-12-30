@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compare license text</title>
+  <link rel="icon" href="../../assets/images/icon-32.png" />
+  <!-- compare.css goes first: its cascade layer has to come before the panel's. -->
+  <link rel="stylesheet" href="compare.css" />
+  <link rel="stylesheet" href="../../content/content.css" />
+</head>
+<body>
+  <main id="compare-form">
+    <h1>Compare license text</h1>
+    <p id="compare-hint" hidden></p>
+    <label for="license-text">Paste license text, or drop a text file anywhere on this page</label>
+    <textarea id="license-text" spellcheck="false" autofocus></textarea>
+    <p id="compare-message" role="alert"></p>
+    <div class="row">
+      <button id="run-compare" type="button">Compare</button>
+      <button id="choose-file" type="button" class="secondary">Choose file</button>
+      <button id="clear-text" type="button" class="secondary">Clear</button>
+      <input id="file-input" type="file" hidden />
+    </div>
+    <div class="row settings">
+      <label>Compare
+        <select id="scan-filter">
+          <option value="licenses">Licenses only</option>
+          <option value="exceptions">Exceptions only</option>
+          <option value="both">Licenses + Exceptions</option>
+        </select>
+      </label>
+      <label>Sources
+        <select id="scan-source">
+          <option value="licensedb">ScanCode only</option>
+          <option value="spdx">SPDX only</option>
+          <option value="both">Both sources</option>
+        </select>
+      </label>
+      <label><input id="include-deprecated" type="checkbox" />Include deprecated</label>
+    </div>
+    <p class="note">The text is compared on your computer and is not sent anywhere.</p>
+  </main>
+  <!-- The results panel used on web pages. It adds itself to the end of the body. -->
+  <script src="../../content/content.js"></script>
+  <script type="module" src="compare.js"></script>
+</body>
+</html>

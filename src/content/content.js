@@ -360,6 +360,12 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
       src.className = `ldiff-opt-src ${getSourceClass(m.source)}`;
       src.textContent = sourceLabel;
       sub.appendChild(src);
+      for (const label of getTypeLabels(m)) {
+        const type = createEl('span');
+        type.className = 'ldiff-opt-type';
+        type.textContent = label;
+        sub.appendChild(type);
+      }
       if (m.deprecated) {
         const flag = createEl('span');
         flag.className = 'ldiff-opt-flag';
@@ -562,6 +568,8 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
 
     const getSourceClass = (source) => (source === 'spdx' ? 'source-spdx' : 'source-licensedb');
     const getSourceLabel = (source) => (source === 'spdx' ? 'SPDX' : 'ScanCode');
+
+    const getTypeLabels = (m) => [m.category, m.osiApproved ? 'OSI approved' : ''].filter(Boolean);
 
     const escHtml = (value) => String(value ?? '')
       .replace(/&/g, '&amp;')
@@ -940,6 +948,8 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
 
             m.link = `<a href="${escAttr(targetUrl)}" target="_blank">${escHtml(m.name)}</a>
               <span class="source-badge ${getSourceClass(m.source)}">${escHtml(sourceLabel)}</span>
+              ${m.category ? `<span class="type-badge" title="Type of this license, from ScanCode LicenseDB">${escHtml(m.category)}</span>` : ''}
+              ${m.osiApproved ? '<span class="type-badge" title="Approved by the Open Source Initiative, from the SPDX License List">OSI approved</span>' : ''}
               ${m.deprecated ? '<span class="deprecated-badge">deprecated</span>' : ''}
               <span class="spdx-container">
                 <span class="spdx-id">(${escHtml(m.spdx)})</span>
@@ -1033,9 +1043,10 @@ if (__LD_STATE__.initialized || __LD_STATE__.initializing) {
           const { message: notificationText, type } = message.notification;
           showNotification(notificationText, type);
           sendResponse({ success: true });
-        } else {
-          sendResponse({ success: false, error: 'Unknown action' });
         }
+        // Anything else is left unanswered. On the extension's own compare page
+        // this also sees messages meant for the background script, and an answer
+        // from here would be taken for the real one.
       } catch (err) {
         try { sendResponse({ success: false, error: String(err?.message || err) }); } catch { /* ignore */ }
       }

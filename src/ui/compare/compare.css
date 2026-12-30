@@ -1,0 +1,144 @@
+/* The results panel floats over web pages. Here it is part of the page. Among
+   !important rules the earliest layer wins, so this one has to be declared before
+   the layers in content.css. */
+@layer license-diff-page {
+  #license-diff-ui {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+    box-shadow: none !important;
+    z-index: auto !important;
+  }
+
+  #license-diff-display {
+    max-height: none !important;
+  }
+}
+
+body {
+  box-sizing: border-box;
+  max-width: 1500px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: 20px;
+  display: grid;
+  gap: 20px;
+  align-items: start;
+  align-content: start;
+  background-color: #ffffff;
+  color: #333333;
+  accent-color: #2e7d32;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+html:has(body.theme-dark) { background-color: #0d1117; }
+
+#compare-form { min-width: 0; }
+
+@media (min-width: 1100px) {
+  body { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  #compare-form { position: sticky; top: 20px; }
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+  color: #1b7a2f;
+}
+
+textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  height: 44vh;
+  min-height: 160px;
+  margin-top: 6px;
+  padding: 10px;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+textarea,
+select {
+  border: 1px solid #868e96;
+  border-radius: 8px;
+  background-color: #ffffff;
+  color: inherit;
+}
+
+select {
+  margin-left: 6px;
+  padding: 5px 8px;
+  font: inherit;
+}
+
+body.dragging textarea {
+  outline: 2px dashed #2e7d32;
+  outline-offset: 2px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.row > button { margin-right: -8px; }
+
+.settings label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.settings input { margin: 0 8px 0 0; }
+
+#compare-form button {
+  padding: 8px 14px;
+  border: none;
+  border-radius: 6px;
+  background-color: #2e7d32;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#compare-form button:hover { background-color: #1b5e20; }
+#compare-form button.secondary { background-color: #f0f0f0; color: #333333; }
+#compare-form button.secondary:hover { background-color: #e0e0e0; }
+
+#compare-form :focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+#compare-hint {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-left: 4px solid #17a2b8;
+  background-color: #f8f9fa;
+}
+
+#compare-message { margin: 8px 0 0; color: #b3261e; }
+#compare-message:empty { display: none; }
+.note { margin: 12px 0 0; color: #5f6771; }
+
+body.theme-dark { background-color: #0d1117; color: #f0f6fc; accent-color: #3fb950; color-scheme: dark; }
+body.theme-dark h1 { color: #aff5b4; }
+body.theme-dark textarea,
+body.theme-dark select { border-color: #6e7681; background-color: #161b22; }
+body.theme-dark.dragging textarea { outline-color: #3fb950; }
+body.theme-dark #compare-form button { background-color: #238636; }
+body.theme-dark #compare-form button:hover { background-color: #2ea043; }
+body.theme-dark #compare-form button.secondary { background-color: #30363d; color: #f0f6fc; }
+body.theme-dark #compare-form button.secondary:hover { background-color: #3b4149; }
+body.theme-dark #compare-form :focus-visible { outline-color: #79b8ff; }
+body.theme-dark #compare-hint { background-color: rgba(255, 255, 255, 0.04); }
+body.theme-dark #compare-message { color: #ff938a; }
+body.theme-dark .note { color: #a9b1ba; }

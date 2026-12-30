@@ -59,6 +59,11 @@ async function init() {
     });
   });
 
+  document.getElementById('paste-text').addEventListener('click', async () => {
+    await ext.tabs.create({ url: ext.runtime.getURL('src/ui/compare/compare.html') });
+    window.close();
+  });
+
   document.getElementById('run-scan').addEventListener('click', async () => {
     const selected = document.querySelector('input[name="scanFilter"]:checked')?.value || FILTER_DEFAULT;
     const selectedSource = document.querySelector('input[name="scanSource"]:checked')?.value || SCAN_SOURCE_DEFAULT;

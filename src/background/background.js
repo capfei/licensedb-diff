@@ -7,6 +7,7 @@ import { SCAN_DEFAULTS, SCAN_ENDPOINTS } from "../shared/scan-defaults.js";
 import { UI_DEFAULTS, BADGE_STYLES, BADGE_DEFAULT } from "../shared/ui-defaults.js";
 import ext from "../shared/ext-api.js";
 import { buildIndex, rankMatches, compileTemplate, matchTemplate } from "../shared/matcher.js";
+import { createLicenseTypeLookup } from "../shared/license-type.js";
 
 const AUTO_REFRESH_ALARM = 'licensedb-auto-refresh';
 const AUTO_REFRESH_DAYS = 14;
@@ -875,7 +876,10 @@ async function getCombinedScanIndex(scanFilter, { includeDeprecated = false, sca
       };
     });
 
-  return [...fromLicenseDb, ...fromSpdxLicenses, ...fromSpdxExceptions].filter(item => item.key);
+  const licenseType = createLicenseTypeLookup(licenseDbIndex, spdxLicenses);
+  return [...fromLicenseDb, ...fromSpdxLicenses, ...fromSpdxExceptions]
+    .filter(item => item.key)
+    .map(item => ({ ...item, ...licenseType(item) }));
 }
 
 async function loadScanEntryData(entry) {
@@ -999,6 +1003,8 @@ async function fetchLicenses(text, sendProgress, options = {}) {
         name: name || entry.key,
         spdx: entry.spdx,
         source: entry.source,
+        category: entry.category,
+        osiApproved: entry.osiApproved,
         deprecated: !!(entry.raw?.is_deprecated || entry.raw?.isDeprecatedLicenseId),
         charSimilarity: score,
         score,
@@ -1758,12 +1764,32 @@ async function initiateScanForActiveTab(filterChoice, traceId = nextScanTrace('s
   }
 }
 
-async function handleActionClick(tab, filterChoice, traceId = nextScanTrace('handle')) {
+// Chrome and Edge show PDFs in a page of their own, where the selection cannot be
+// read and the panel would cover a viewer it cannot scroll. Browser and store
+// pages allow no scripts at all. Text from those is compared on this page.
+const COMPARE_PAGE = 'src/ui/compare/compare.html';
+
+async function openComparePage(text = '') {
+  await ext.storage.session.set({ pendingCompare: { text } });
+  await ext.tabs.create({ url: ext.runtime.getURL(COMPARE_PAGE) });
+}
+
+/**
+ * Compare the text selected in a tab.
+ * @param {string} menuText the selection as the browser reported it with a
+ *   right-click. It can lack line breaks, so the page's own copy is preferred.
+ */
+async function handleActionClick(tab, filterChoice, traceId = nextScanTrace('handle'), menuText = '') {
   try {
     console.info(`[LicenseMatch][${traceId}] handleActionClick begin`, { tabId: tab?.id, filter: filterChoice });
     const url = tab.url || '';
+    if (url.startsWith(ext.runtime.getURL(COMPARE_PAGE))) {
+      await sendMessageToTab(tab.id, { action: 'comparePastedText' }).catch(() => {});
+      return;
+    }
     if (url.startsWith('chrome://') || url.startsWith('chrome-extension://') || url.startsWith('about:') || url.startsWith('edge://') || url.startsWith('moz-extension://')) {
-      console.warn(`[LicenseMatch][${traceId}] Cannot run on this page type:`, url);
+      console.info(`[LicenseMatch][${traceId}] Cannot run on this page type:`, url);
+      await openComparePage(menuText);
       return;
     }
     const results = await ext.scripting.executeScript({
@@ -1786,11 +1812,17 @@ async function handleActionClick(tab, filterChoice, traceId = nextScanTrace('han
         } catch {
           /* ignore frame errors */
         }
-        return null;
+        return { isPdf: window.top === window && document.contentType === 'application/pdf' };
       }
     });
     // Pick longest non-null selection
     const candidates = results.map(r => r.result).filter(r => r && r.text && r.text.trim());
+    if (results.some(r => r.result?.isPdf)) {
+      await openComparePage(menuText);
+      return;
+    }
+    // Text selected in an input box is not part of the page's selection.
+    if (candidates.length === 0 && menuText.trim()) candidates.push({ text: menuText });
     if (candidates.length === 0) {
       console.info(`[LicenseMatch][${traceId}] no selected text found in frames`);
       showNotification(tab.id, 'Please select text before running license check.', 'warning');
@@ -1813,9 +1845,36 @@ async function handleActionClick(tab, filterChoice, traceId = nextScanTrace('han
       });
   } catch (err) {
     console.error(`[LicenseMatch][${traceId}] Selection collection error:`, err);
+    if (menuText.trim() || !(await ensureContentScript(tab.id))) {
+      await openComparePage(menuText);
+      return;
+    }
     showNotification(tab.id, 'Error gathering selection: ' + (err.message || 'Unknown error'), 'error');
   }
 }
+
+const COMPARE_MENU_ID = 'compare-selection';
+
+ext.runtime.onInstalled.addListener(() => {
+  // The browser remembers menu items, so an update has to replace the old one.
+  ext.contextMenus.removeAll(() => {
+    ext.contextMenus.create({ id: COMPARE_MENU_ID, title: 'Compare license', contexts: ['selection'] });
+  });
+});
+
+ext.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId !== COMPARE_MENU_ID) return;
+  const { scanFilter } = await loadUserSettings();
+  // Some built-in viewers report no usable tab.
+  if (!(tab?.id >= 0)) await openComparePage(info.selectionText);
+  else await handleActionClick(tab, scanFilter, nextScanTrace('menu'), info.selectionText || '');
+});
+
+ext.commands.onCommand.addListener(async (command) => {
+  if (command !== 'compare-selection') return;
+  const { scanFilter } = await loadUserSettings();
+  await initiateScanForActiveTab(scanFilter, nextScanTrace('shortcut'));
+});
 
 // prime current filter from stored settings
 loadUserSettings().catch(err => console.warn('Settings preload failed:', err));

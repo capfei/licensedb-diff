@@ -22,12 +22,16 @@
     input[type="radio"], input[type="checkbox"] { margin: 0; flex: none; }
     button { width: 100%; padding: 8px 12px; margin-top: 2px; background-color: #2e7d32; color: #ffffff; border: none; border-radius: 6px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 600; }
     button:hover { background-color: #1b5e20; }
+    button.secondary { margin-top: 8px; background-color: #f0f0f0; color: #333333; }
+    button.secondary:hover { background-color: #e0e0e0; }
     :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 
     body.theme-dark { background-color: #0d1117; color: #f0f6fc; accent-color: #3fb950; }
     body.theme-dark legend { color: #a9b1ba; }
     body.theme-dark button { background-color: #238636; }
     body.theme-dark button:hover { background-color: #2ea043; }
+    body.theme-dark button.secondary { background-color: #30363d; color: #f0f6fc; }
+    body.theme-dark button.secondary:hover { background-color: #3b4149; }
     body.theme-dark :focus-visible { outline-color: #79b8ff; }
   </style>
 </head>
@@ -49,6 +53,7 @@
     <label><input type="radio" name="scanSource" value="both" />Both sources</label>
   </fieldset>
   <button id="run-scan" type="button">Run comparison</button>
+  <button id="paste-text" type="button" class="secondary">Paste text or open a file</button>
   <script type="module" src="popup.js"></script>
 </body>
 </html>

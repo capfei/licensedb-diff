@@ -8,7 +8,8 @@
     "scripting",
     "tabs",
     "storage",
-    "alarms"
+    "alarms",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://scancode-licensedb.aboutcode.org/*",
@@ -26,6 +27,12 @@
       "32": "src/assets/images/icon-32.png",
       "48": "src/assets/images/icon-48.png",
       "128": "src/assets/images/icon-128.png"
+    }
+  },
+  "commands": {
+    "compare-selection": {
+      "suggested_key": { "default": "Alt+Shift+L" },
+      "description": "Compare the selected text"
     }
   },
   "options_page": "src/ui/options/options.html",
